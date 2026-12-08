@@ -3,11 +3,8 @@ package com.exprawdev.zerocy
 
 import android.Manifest
 import android.app.Activity
-import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
-import android.provider.Settings
-import android.text.TextUtils
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -30,16 +27,6 @@ fun PermissionAccessPanel() {
     val microphoneGranted = remember(refresh) {
         context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
             PackageManager.PERMISSION_GRANTED
-    }
-
-    val notificationAccess = remember(refresh) {
-        val enabled = Settings.Secure.getString(
-            context.contentResolver,
-            "enabled_notification_listeners"
-        )
-
-        !TextUtils.isEmpty(enabled) &&
-            enabled.contains(context.packageName)
     }
 
     val mediaPermissions = remember {
@@ -86,7 +73,6 @@ fun PermissionAccessPanel() {
             Text("Camera: ${if (cameraGranted) "Granted" else "Not granted"}")
             Text("Microphone: ${if (microphoneGranted) "Granted" else "Not granted"}")
             Text("Media Read: ${if (mediaGranted) "Granted" else "Not fully granted"}")
-            Text("Notification Access: ${if (notificationAccess) "Enabled" else "Not enabled"}")
 
             Spacer(modifier = Modifier.height(12.dp))
 
@@ -115,17 +101,6 @@ fun PermissionAccessPanel() {
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text("Request Read Media Access")
-            }
-
-            OutlinedButton(
-                onClick = {
-                    context.startActivity(
-                        Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
-                    )
-                },
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text("Open Notification Access Settings")
             }
 
             OutlinedButton(
