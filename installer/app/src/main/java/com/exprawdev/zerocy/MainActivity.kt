@@ -24,9 +24,12 @@ import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.UserProfileChangeRequest
 import kotlinx.coroutines.launch
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -34,8 +37,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+
+private val ZerocyBlue = Color(0xFF1675C8)
+private val ZerocyDark = Color(0xFF123456)
+private val ZerocyBackground = Color(0xFFF3F7FC)
+private val ZerocyGreen = Color(0xFF16834A)
+private val ZerocyRed = Color(0xFFCC4242)
 
 class MainActivity : ComponentActivity() {
 
@@ -68,13 +79,12 @@ private val locationPermissionLauncher =
 registerForActivityResult(
 ActivityResultContracts.RequestMultiplePermissions()
 ) { results ->
-
 val locationGranted =
 results[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
 results[Manifest.permission.ACCESS_COARSE_LOCATION] == true
 
 errorMessage = if (locationGranted) {
-"Location permission granted. Enable background access separately in Android settings."
+"Location permission granted."
 } else {
 "Location permission was not granted."
 }
@@ -89,13 +99,10 @@ refreshPermissionStatus()
 errorMessage = when {
 cameraGranted && microphoneGranted ->
 "Camera and microphone permissions granted."
-
 cameraGranted ->
-"Camera granted. Microphone permission is not enabled."
-
+"Camera granted. Microphone is not enabled."
 microphoneGranted ->
-"Microphone granted. Camera permission is not enabled."
-
+"Microphone granted. Camera is not enabled."
 else ->
 "Camera and microphone permissions were not granted."
 }
@@ -108,7 +115,6 @@ auth = FirebaseAuth.getInstance()
 credentialManager = CredentialManager.create(this)
 
 auth.addAuthStateListener(authListener)
-
 refreshPermissionStatus()
 
 lifecycleScope.launch {
@@ -131,40 +137,20 @@ batteryExempt = batteryExempt,
 pairingConnected = pairingConnected,
 pairingLoading = pairingLoading,
 pairingMessage = pairingMessage,
-
-onGoogleSignIn = {
-signInWithGoogle()
-},
-
-onSignOut = {
-signOut()
-},
-
-onSaveProfile = { name ->
-updateProfileName(name)
-},
-
-onPairDevice = { code ->
-connectDevice(code)
-},
-
+onGoogleSignIn = { signInWithGoogle() },
+onSignOut = { signOut() },
+onSaveProfile = { updateProfileName(it) },
+onPairDevice = { connectDevice(it) },
 onRequestLocation = {
 val permissions = mutableListOf(
 Manifest.permission.ACCESS_FINE_LOCATION,
 Manifest.permission.ACCESS_COARSE_LOCATION
 )
-
 if (Build.VERSION.SDK_INT >= 33) {
-permissions.add(
-Manifest.permission.POST_NOTIFICATIONS
-)
+permissions.add(Manifest.permission.POST_NOTIFICATIONS)
 }
-
-locationPermissionLauncher.launch(
-permissions.toTypedArray()
-)
+locationPermissionLauncher.launch(permissions.toTypedArray())
 },
-
 onRequestCameraMicrophone = {
 cameraMicrophoneLauncher.launch(
 arrayOf(
@@ -173,42 +159,26 @@ Manifest.permission.RECORD_AUDIO
 )
 )
 },
-
-onOpenBackgroundSettings = {
-openAppSettings()
-},
-
-onOpenUsageAccess = {
-openUsageAccessSettings()
-},
-
-onRequestBatteryExemption = {
-requestBatteryExemption()
-}
+onOpenBackgroundSettings = { openAppSettings() },
+onOpenUsageAccess = { openUsageAccessSettings() },
+onRequestBatteryExemption = { requestBatteryExemption() }
 )
 }
 }
 
 override fun onResume() {
 super.onResume()
-
-if (::auth.isInitialized) {
-refreshPermissionStatus()
-}
+if (::auth.isInitialized) refreshPermissionStatus()
 }
 
 private fun connectDevice(code: String) {
-if (pairingLoading) return
+if (pairingLoading || pairingConnected) return
 
 pairingLoading = true
-pairingMessage = "Connecting to Zeropy server..."
+pairingMessage = "Connecting to Zeropy..."
 
 lifecycleScope.launch {
-val result = PairingApi.pair(
-this@MainActivity,
-code
-)
-
+val result = PairingApi.pair(this@MainActivity, code)
 pairingLoading = false
 pairingConnected = result.connected
 pairingMessage = result.message
@@ -229,8 +199,7 @@ batteryExempt = isBatteryExempt()
 }
 
 private fun isUsageAccessGranted(): Boolean {
-val appOps =
-getSystemService(APP_OPS_SERVICE) as AppOpsManager
+val appOps = getSystemService(APP_OPS_SERVICE) as AppOpsManager
 
 @Suppress("DEPRECATION")
 val mode = appOps.checkOpNoThrow(
@@ -244,9 +213,7 @@ return mode == AppOpsManager.MODE_ALLOWED
 
 private fun openUsageAccessSettings() {
 try {
-startActivity(
-Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)
-)
+startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
 } catch (_: Exception) {
 openAppSettings()
 }
@@ -260,17 +227,13 @@ errorMessage = null
 
 lifecycleScope.launch {
 try {
-val googleOption =
-GetGoogleIdOption.Builder()
+val googleOption = GetGoogleIdOption.Builder()
 .setFilterByAuthorizedAccounts(false)
-.setServerClientId(
-getString(R.string.default_web_client_id)
-)
+.setServerClientId(getString(R.string.default_web_client_id))
 .setAutoSelectEnabled(false)
 .build()
 
-val request =
-GetCredentialRequest.Builder()
+val request = GetCredentialRequest.Builder()
 .addCredentialOption(googleOption)
 .build()
 
@@ -280,12 +243,9 @@ request = request
 )
 
 val googleCredential =
-GoogleIdTokenCredential.createFrom(
-result.credential.data
-)
+GoogleIdTokenCredential.createFrom(result.credential.data)
 
-val firebaseCredential =
-GoogleAuthProvider.getCredential(
+val firebaseCredential = GoogleAuthProvider.getCredential(
 googleCredential.idToken,
 null
 )
@@ -293,25 +253,17 @@ null
 auth.signInWithCredential(firebaseCredential)
 .addOnCompleteListener { task ->
 isLoading = false
-
 if (!task.isSuccessful) {
 errorMessage =
-task.exception?.localizedMessage
-?: "Google sign-in failed."
+task.exception?.localizedMessage ?: "Google sign-in failed."
 }
 }
-
 } catch (e: GetCredentialException) {
 isLoading = false
-errorMessage =
-e.localizedMessage
-?: "Google sign-in cancelled."
-
+errorMessage = e.localizedMessage ?: "Google sign-in cancelled."
 } catch (e: Exception) {
 isLoading = false
-errorMessage =
-e.localizedMessage
-?: "An unexpected error occurred."
+errorMessage = e.localizedMessage ?: "Unexpected error occurred."
 }
 }
 }
@@ -328,23 +280,18 @@ return
 isSavingProfile = true
 errorMessage = null
 
-val profileUpdates =
-UserProfileChangeRequest.Builder()
+val updates = UserProfileChangeRequest.Builder()
 .setDisplayName(cleanName)
 .build()
 
-user.updateProfile(profileUpdates)
-.addOnCompleteListener { task ->
+user.updateProfile(updates).addOnCompleteListener { task ->
 isSavingProfile = false
-
 if (task.isSuccessful) {
 userName = cleanName
-errorMessage =
-"Profile name updated successfully."
+errorMessage = "Profile name updated successfully."
 } else {
 errorMessage =
-task.exception?.localizedMessage
-?: "Unable to update profile name."
+task.exception?.localizedMessage ?: "Unable to update profile."
 }
 }
 }
@@ -369,7 +316,6 @@ val intent = Intent(
 Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
 Uri.fromParts("package", packageName, null)
 )
-
 startActivity(intent)
 }
 
@@ -380,9 +326,7 @@ val intent = Intent(
 Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
 Uri.parse("package:$packageName")
 )
-
 startActivity(intent)
-
 } catch (_: Exception) {
 openAppSettings()
 }
@@ -390,23 +334,16 @@ openAppSettings()
 }
 
 private fun isBatteryExempt(): Boolean {
-if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
-return true
-}
+if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true
 
-val powerManager =
-getSystemService(POWER_SERVICE) as PowerManager
-
-return powerManager.isIgnoringBatteryOptimizations(
-packageName
-)
+val powerManager = getSystemService(POWER_SERVICE) as PowerManager
+return powerManager.isIgnoringBatteryOptimizations(packageName)
 }
 
 override fun onDestroy() {
 if (::auth.isInitialized) {
 auth.removeAuthStateListener(authListener)
 }
-
 super.onDestroy()
 }
 }
@@ -435,86 +372,114 @@ onOpenBackgroundSettings: () -> Unit,
 onOpenUsageAccess: () -> Unit,
 onRequestBatteryExemption: () -> Unit
 ) {
-
-val blue = Color(0xFF1675C8)
-
-var showProfile by remember {
-mutableStateOf(false)
-}
-
-var editedName by remember(userName) {
-mutableStateOf(userName ?: "")
-}
-
-var pairingCode by remember {
-mutableStateOf("")
-}
+var showProfile by remember { mutableStateOf(false) }
+var editedName by remember(userName) { mutableStateOf(userName ?: "") }
+var pairingCode by remember { mutableStateOf("") }
 
 MaterialTheme(
 colorScheme = lightColorScheme(
-primary = blue,
-background = Color(0xFFF4F7FB)
+primary = ZerocyBlue,
+background = ZerocyBackground,
+surface = Color.White
 )
 ) {
 Surface(
 modifier = Modifier.fillMaxSize(),
-color = MaterialTheme.colorScheme.background
+color = ZerocyBackground
 ) {
 Column(
 modifier = Modifier
 .fillMaxSize()
 .verticalScroll(rememberScrollState())
-.padding(24.dp),
-horizontalAlignment = Alignment.CenterHorizontally,
-verticalArrangement = Arrangement.Top
 ) {
-Spacer(modifier = Modifier.height(12.dp))
 
-Text(
-text = "Zerocy",
-fontSize = 34.sp,
-fontWeight = FontWeight.Bold,
-color = blue
+Box(
+modifier = Modifier
+.fillMaxWidth()
+.background(
+color = ZerocyBlue,
+shape = RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp)
 )
-
-Text(
-text = "Device Companion",
-fontSize = 16.sp,
-color = Color.DarkGray
-)
-
-Spacer(modifier = Modifier.height(24.dp))
-
-Card(
+.padding(horizontal = 24.dp, vertical = 30.dp)
+) {
+Column {
+Row(
 modifier = Modifier.fillMaxWidth(),
-shape = RoundedCornerShape(18.dp),
-colors = CardDefaults.cardColors(
-containerColor = Color.White
+verticalAlignment = Alignment.CenterVertically
+) {
+Column(modifier = Modifier.weight(1f)) {
+Text(
+"ZEROCY",
+fontSize = 27.sp,
+fontWeight = FontWeight.ExtraBold,
+color = Color.White
 )
+Text(
+"Device Companion",
+fontSize = 14.sp,
+color = Color.White.copy(alpha = 0.85f)
+)
+}
+Surface(
+shape = CircleShape,
+color = Color.White.copy(alpha = 0.18f)
+) {
+Text(
+"Z",
+modifier = Modifier.padding(horizontal = 15.dp, vertical = 8.dp),
+fontSize = 22.sp,
+fontWeight = FontWeight.Bold,
+color = Color.White
+)
+}
+}
+Spacer(modifier = Modifier.height(22.dp))
+Text(
+"Your device,\nconnected and protected.",
+fontSize = 23.sp,
+lineHeight = 30.sp,
+fontWeight = FontWeight.Bold,
+color = Color.White
+)
+}
+}
+
+Column(
+modifier = Modifier
+.fillMaxWidth()
+.padding(horizontal = 18.dp)
+.padding(top = 18.dp, bottom = 30.dp),
+verticalArrangement = Arrangement.spacedBy(16.dp)
+) {
+
+if (userEmail == null) {
+ElevatedCard(
+modifier = Modifier.fillMaxWidth(),
+shape = RoundedCornerShape(22.dp)
 ) {
 Column(
 modifier = Modifier.padding(22.dp),
 horizontalAlignment = Alignment.CenterHorizontally
 ) {
-if (userEmail == null) {
 Text(
-text = "Sign in to Zerocy",
-fontSize = 21.sp,
-fontWeight = FontWeight.Bold
+"Welcome to Zerocy",
+fontSize = 22.sp,
+fontWeight = FontWeight.Bold,
+color = ZerocyDark
 )
-
-Spacer(modifier = Modifier.height(16.dp))
-
+Spacer(modifier = Modifier.height(8.dp))
 Text(
-"Sign in with your Google account to continue."
+"Sign in with Google to set up this device.",
+color = Color.DarkGray
 )
-
-Spacer(modifier = Modifier.height(24.dp))
-
+Spacer(modifier = Modifier.height(22.dp))
 Button(
 onClick = onGoogleSignIn,
 enabled = !isLoading,
-modifier = Modifier.fillMaxWidth()
+modifier = Modifier
+.fillMaxWidth()
+.height(52.dp),
+shape = RoundedCornerShape(14.dp)
 ) {
 if (isLoading) {
 CircularProgressIndicator(
@@ -522,183 +487,216 @@ modifier = Modifier.size(20.dp),
 color = Color.White,
 strokeWidth = 2.dp
 )
-
 Spacer(modifier = Modifier.width(10.dp))
-
 Text("Signing in...")
 } else {
-Text("Continue with Google")
+Text("Continue with Google", fontWeight = FontWeight.SemiBold)
 }
 }
-
+}
+}
 } else {
-if (!showProfile) {
+
+if (showProfile) {
+ElevatedCard(
+modifier = Modifier.fillMaxWidth(),
+shape = RoundedCornerShape(22.dp)
+) {
+Column(
+modifier = Modifier.padding(20.dp)
+) {
 Text(
-text = "Account Connected",
-fontSize = 21.sp,
-fontWeight = FontWeight.Bold
+"Account Profile",
+fontSize = 20.sp,
+fontWeight = FontWeight.Bold,
+color = ZerocyDark
 )
-
-Spacer(modifier = Modifier.height(12.dp))
-
-Text(userName ?: "Google User")
-
+Spacer(modifier = Modifier.height(8.dp))
 Text(
 userEmail,
-color = Color.DarkGray,
-fontSize = 14.sp
+fontSize = 13.sp,
+color = Color.Gray
 )
-
-Spacer(modifier = Modifier.height(20.dp))
-
+Spacer(modifier = Modifier.height(18.dp))
+OutlinedTextField(
+value = editedName,
+onValueChange = { editedName = it },
+modifier = Modifier.fillMaxWidth(),
+label = { Text("Profile Name") },
+singleLine = true,
+shape = RoundedCornerShape(14.dp)
+)
+Spacer(modifier = Modifier.height(14.dp))
 Button(
-onClick = {
-showProfile = true
-},
+onClick = { onSaveProfile(editedName) },
+enabled = !isSavingProfile && editedName.isNotBlank(),
+modifier = Modifier
+.fillMaxWidth()
+.height(48.dp),
+shape = RoundedCornerShape(14.dp)
+) {
+Text(if (isSavingProfile) "Saving..." else "Save Profile")
+}
+TextButton(
+onClick = { showProfile = false },
 modifier = Modifier.fillMaxWidth()
 ) {
+Text("Back to Dashboard")
+}
+}
+}
+} else {
+
+ElevatedCard(
+modifier = Modifier.fillMaxWidth(),
+shape = RoundedCornerShape(22.dp)
+) {
+Column(modifier = Modifier.padding(18.dp)) {
+Row(
+modifier = Modifier.fillMaxWidth(),
+verticalAlignment = Alignment.CenterVertically
+) {
+Surface(
+shape = CircleShape,
+color = Color(0xFFE4F1FF)
+) {
+Text(
+"U",
+modifier = Modifier.padding(13.dp),
+fontSize = 21.sp,
+fontWeight = FontWeight.Bold,
+color = ZerocyBlue
+)
+}
+Spacer(modifier = Modifier.width(12.dp))
+Column(modifier = Modifier.weight(1f)) {
+Text(
+userName ?: "Google User",
+fontSize = 17.sp,
+fontWeight = FontWeight.Bold,
+color = ZerocyDark
+)
+Text(
+userEmail,
+fontSize = 12.sp,
+color = Color.Gray,
+maxLines = 1,
+overflow = TextOverflow.Ellipsis
+)
+}
+TextButton(onClick = { showProfile = true }) {
 Text("Profile")
 }
-
-Spacer(modifier = Modifier.height(18.dp))
-
-Text(
-text = "Device Permissions",
-fontWeight = FontWeight.Bold,
-fontSize = 18.sp
-)
-
+}
+Spacer(modifier = Modifier.height(14.dp))
+HorizontalDivider(color = Color(0xFFE9EEF5))
 Spacer(modifier = Modifier.height(12.dp))
-
 Text(
-"Camera: ${
-if (cameraGranted) "Granted"
-else "Not granted"
-}"
-)
-
-Text(
-"Microphone: ${
-if (microphoneGranted) "Granted"
-else "Not granted"
-}"
-)
-
-OutlinedButton(
-onClick = onRequestCameraMicrophone,
-modifier = Modifier.fillMaxWidth()
-) {
-Text("Request Camera & Microphone")
-}
-
-Spacer(modifier = Modifier.height(10.dp))
-
-OutlinedButton(
-onClick = onRequestLocation,
-modifier = Modifier.fillMaxWidth()
-) {
-Text("Request Location Permission")
-}
-
-OutlinedButton(
-onClick = onOpenBackgroundSettings,
-modifier = Modifier.fillMaxWidth()
-) {
-Text("Background Location Settings")
-}
-
-Spacer(modifier = Modifier.height(14.dp))
-
-Text(
-text = "Usage Access: ${
-if (usageAccessGranted) "Enabled"
-else "Not enabled"
-}"
-)
-
-OutlinedButton(
-onClick = onOpenUsageAccess,
-modifier = Modifier.fillMaxWidth()
-) {
-Text("Open Usage Access Settings")
-}
-
-Spacer(modifier = Modifier.height(14.dp))
-
-Text(
-text = if (batteryExempt) {
-"Battery optimization: Exempt"
-} else {
-"Battery optimization: Not exempt"
-},
+"Google account connected",
 fontSize = 13.sp,
-color = if (batteryExempt) {
-Color(0xFF16834A)
-} else {
-Color.DarkGray
-}
+color = ZerocyGreen,
+fontWeight = FontWeight.Medium
 )
+}
+}
 
-OutlinedButton(
-onClick = onRequestBatteryExemption,
-modifier = Modifier.fillMaxWidth()
+ElevatedCard(
+modifier = Modifier.fillMaxWidth(),
+shape = RoundedCornerShape(22.dp)
 ) {
-Text("Disable Battery Optimization")
-}
-
-Spacer(modifier = Modifier.height(14.dp))
-
-PermissionAccessPanel()
-
-Spacer(modifier = Modifier.height(24.dp))
-
-HorizontalDivider()
-
-Spacer(modifier = Modifier.height(20.dp))
-
+Column(modifier = Modifier.padding(20.dp)) {
+Row(
+modifier = Modifier.fillMaxWidth(),
+verticalAlignment = Alignment.CenterVertically
+) {
+Column(modifier = Modifier.weight(1f)) {
 Text(
-text = "Connect to Zeropy",
+"Device Connection",
 fontSize = 20.sp,
-fontWeight = FontWeight.Bold
+fontWeight = FontWeight.Bold,
+color = ZerocyDark
 )
-
-Spacer(modifier = Modifier.height(8.dp))
-
 Text(
-text = "Enter the six-digit pairing code from Zeropy Parent.",
-fontSize = 14.sp
+"Connection to Zeropy Parent",
+fontSize = 13.sp,
+color = Color.Gray
 )
-
-Spacer(modifier = Modifier.height(12.dp))
-
+}
+ConnectionBadge(pairingConnected)
+}
+Spacer(modifier = Modifier.height(20.dp))
+Box(
+modifier = Modifier
+.fillMaxWidth()
+.background(
+if (pairingConnected) Color(0xFFE8F7EE)
+else Color(0xFFF0F4F9),
+RoundedCornerShape(16.dp)
+)
+.padding(16.dp)
+) {
+Row(verticalAlignment = Alignment.CenterVertically) {
+Box(
+modifier = Modifier
+.size(12.dp)
+.background(
+if (pairingConnected) ZerocyGreen else Color.Gray,
+CircleShape
+)
+)
+Spacer(modifier = Modifier.width(10.dp))
+Column {
+Text(
+if (pairingConnected) "Device connected"
+else "Waiting for connection",
+fontWeight = FontWeight.Bold,
+color = if (pairingConnected) ZerocyGreen else ZerocyDark
+)
+Text(
+if (pairingConnected) "This device is paired with Zeropy."
+else "Enter your Parent pairing code below.",
+fontSize = 12.sp,
+color = Color.DarkGray
+)
+}
+}
+}
+if (!pairingConnected) {
+Spacer(modifier = Modifier.height(18.dp))
+Text(
+"Pair your device",
+fontSize = 17.sp,
+fontWeight = FontWeight.Bold,
+color = ZerocyDark
+)
+Spacer(modifier = Modifier.height(6.dp))
+Text(
+"Enter the six-digit code displayed in Zeropy Parent.",
+fontSize = 13.sp,
+color = Color.Gray
+)
+Spacer(modifier = Modifier.height(14.dp))
 OutlinedTextField(
 value = pairingCode,
-onValueChange = { value ->
-pairingCode = value
-.filter { it.isDigit() }
-.take(6)
+onValueChange = {
+pairingCode = it.filter { c -> c.isDigit() }.take(6)
 },
-label = {
-Text("Pairing Code")
-},
-placeholder = {
-Text("123456")
-},
+modifier = Modifier.fillMaxWidth(),
+label = { Text("6-digit pairing code") },
+placeholder = { Text("000000") },
 singleLine = true,
-enabled = !pairingConnected && !pairingLoading,
-modifier = Modifier.fillMaxWidth()
+enabled = !pairingLoading,
+keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+shape = RoundedCornerShape(14.dp)
 )
-
-Spacer(modifier = Modifier.height(10.dp))
-
+Spacer(modifier = Modifier.height(12.dp))
 Button(
-onClick = {
-onPairDevice(pairingCode)
-},
-enabled = pairingCode.length == 6 &&
-!pairingLoading &&
-!pairingConnected,
-modifier = Modifier.fillMaxWidth()
+onClick = { onPairDevice(pairingCode) },
+enabled = pairingCode.length == 6 && !pairingLoading,
+modifier = Modifier
+.fillMaxWidth()
+.height(52.dp),
+shape = RoundedCornerShape(14.dp)
 ) {
 if (pairingLoading) {
 CircularProgressIndicator(
@@ -706,153 +704,201 @@ modifier = Modifier.size(20.dp),
 color = Color.White,
 strokeWidth = 2.dp
 )
-
 Spacer(modifier = Modifier.width(10.dp))
-
 Text("Connecting...")
-} else if (pairingConnected) {
-Text("Device Connected")
 } else {
-Text("Connect Device")
+Text("Connect Device", fontWeight = FontWeight.Bold)
 }
 }
-
-if (pairingMessage != null) {
-Spacer(modifier = Modifier.height(10.dp))
-
-Text(
-text = pairingMessage,
-color = if (pairingConnected) {
-Color(0xFF16834A)
 } else {
-Color(0xFF9A6700)
-},
-fontSize = 13.sp
-)
-}
-
-Spacer(modifier = Modifier.height(16.dp))
-
+Spacer(modifier = Modifier.height(14.dp))
 Text(
-text = if (pairingConnected) {
-"Device status: Connected"
-} else {
-"Device status: Not connected"
-},
-color = if (pairingConnected) {
-Color(0xFF16834A)
-} else {
-blue
-},
-fontWeight = FontWeight.Medium
-)
-
-Spacer(modifier = Modifier.height(24.dp))
-
-HorizontalDivider()
-
-Spacer(modifier = Modifier.height(16.dp))
-
-OutlinedButton(
-onClick = onSignOut,
-modifier = Modifier.fillMaxWidth()
-) {
-Text("Sign Out")
-}
-
-} else {
-Text(
-text = "Profile",
-fontSize = 22.sp,
-fontWeight = FontWeight.Bold
-)
-
-Spacer(modifier = Modifier.height(16.dp))
-
-Text(
-text = "Account email: $userEmail",
+"Pairing completed. Your device session is saved.",
 fontSize = 13.sp,
-color = Color.DarkGray
+color = ZerocyGreen
 )
-
-Spacer(modifier = Modifier.height(20.dp))
-
-OutlinedTextField(
-value = editedName,
-onValueChange = {
-editedName = it
-},
-label = {
-Text("Profile Name")
-},
-singleLine = true,
-modifier = Modifier.fillMaxWidth()
-)
-
-Spacer(modifier = Modifier.height(16.dp))
-
-Button(
-onClick = {
-onSaveProfile(editedName)
-},
-enabled = !isSavingProfile &&
-editedName.isNotBlank(),
-modifier = Modifier.fillMaxWidth()
-) {
+}
+if (pairingMessage != null) {
+Spacer(modifier = Modifier.height(12.dp))
 Text(
-if (isSavingProfile) {
-"Saving..."
-} else {
-"Save Profile Name"
-}
+pairingMessage,
+fontSize = 13.sp,
+color = if (pairingConnected) ZerocyGreen else Color(0xFF9A6700)
 )
 }
-
-Spacer(modifier = Modifier.height(10.dp))
-
-OutlinedButton(
-onClick = {
-showProfile = false
-},
-modifier = Modifier.fillMaxWidth()
-) {
-Text("Back")
+}
 }
 
+ElevatedCard(
+modifier = Modifier.fillMaxWidth(),
+shape = RoundedCornerShape(22.dp)
+) {
+Column(modifier = Modifier.padding(20.dp)) {
+Text(
+"Device Permissions",
+fontSize = 20.sp,
+fontWeight = FontWeight.Bold,
+color = ZerocyDark
+)
+Text(
+"Manage the permissions required by this device.",
+fontSize = 13.sp,
+color = Color.Gray
+)
 Spacer(modifier = Modifier.height(16.dp))
-
+PermissionRow("Camera", cameraGranted)
+PermissionRow("Microphone", microphoneGranted)
+PermissionRow("Usage Access", usageAccessGranted)
+PermissionRow("Battery Optimization", batteryExempt)
+Spacer(modifier = Modifier.height(14.dp))
 OutlinedButton(
-onClick = onSignOut,
-modifier = Modifier.fillMaxWidth()
+onClick = onRequestCameraMicrophone,
+modifier = Modifier
+.fillMaxWidth()
+.height(48.dp),
+shape = RoundedCornerShape(13.dp)
 ) {
-Text("Sign Out")
+Text("Request Camera & Microphone")
 }
+OutlinedButton(
+onClick = onRequestLocation,
+modifier = Modifier
+.fillMaxWidth()
+.height(48.dp),
+shape = RoundedCornerShape(13.dp)
+) {
+Text("Request Location Permission")
+}
+OutlinedButton(
+onClick = onOpenBackgroundSettings,
+modifier = Modifier
+.fillMaxWidth()
+.height(48.dp),
+shape = RoundedCornerShape(13.dp)
+) {
+Text("Background Location Settings")
+}
+OutlinedButton(
+onClick = onOpenUsageAccess,
+modifier = Modifier
+.fillMaxWidth()
+.height(48.dp),
+shape = RoundedCornerShape(13.dp)
+) {
+Text("Open Usage Access Settings")
+}
+OutlinedButton(
+onClick = onRequestBatteryExemption,
+modifier = Modifier
+.fillMaxWidth()
+.height(48.dp),
+shape = RoundedCornerShape(13.dp)
+) {
+Text("Disable Battery Optimization")
+}
+}
+}
+
+ElevatedCard(
+modifier = Modifier.fillMaxWidth(),
+shape = RoundedCornerShape(22.dp)
+) {
+Column(modifier = Modifier.padding(18.dp)) {
+Text(
+"Additional Access",
+fontSize = 18.sp,
+fontWeight = FontWeight.Bold,
+color = ZerocyDark
+)
+Spacer(modifier = Modifier.height(12.dp))
+PermissionAccessPanel()
 }
 }
 
 if (errorMessage != null) {
-Spacer(modifier = Modifier.height(16.dp))
-
+Surface(
+modifier = Modifier.fillMaxWidth(),
+shape = RoundedCornerShape(14.dp),
+color = Color(0xFFFFEEEE)
+) {
 Text(
-text = errorMessage,
-color = MaterialTheme.colorScheme.error,
+errorMessage,
+modifier = Modifier.padding(14.dp),
+color = ZerocyRed,
 fontSize = 13.sp
 )
 }
 }
-}
 
-Spacer(modifier = Modifier.height(24.dp))
+OutlinedButton(
+onClick = onSignOut,
+modifier = Modifier
+.fillMaxWidth()
+.height(50.dp),
+shape = RoundedCornerShape(14.dp)
+) {
+Text("Sign Out", color = ZerocyRed)
+}
+}
+}
 
 Text(
-text = "Version 1.0.0",
-fontSize = 12.sp,
+"ZEROCY  •  Version 1.0.0",
+modifier = Modifier
+.fillMaxWidth()
+.padding(bottom = 24.dp),
+fontSize = 11.sp,
 color = Color.Gray
 )
+}
+}
+}
+}
 
-Spacer(modifier = Modifier.height(24.dp))
+@Composable
+private fun ConnectionBadge(connected: Boolean) {
+Surface(
+shape = RoundedCornerShape(30.dp),
+color = if (connected) Color(0xFFE5F6EC) else Color(0xFFFFF2DE)
+) {
+Text(
+if (connected) "CONNECTED" else "NOT CONNECTED",
+modifier = Modifier.padding(horizontal = 11.dp, vertical = 7.dp),
+fontSize = 10.sp,
+fontWeight = FontWeight.Bold,
+color = if (connected) ZerocyGreen else Color(0xFF9A6700)
+)
 }
 }
+
+@Composable
+private fun PermissionRow(
+name: String,
+granted: Boolean
+) {
+Row(
+modifier = Modifier
+.fillMaxWidth()
+.padding(vertical = 7.dp),
+verticalAlignment = Alignment.CenterVertically
+) {
+Text(
+name,
+modifier = Modifier.weight(1f),
+fontSize = 14.sp,
+color = ZerocyDark
+)
+Surface(
+shape = RoundedCornerShape(20.dp),
+color = if (granted) Color(0xFFE5F6EC) else Color(0xFFF0F1F3)
+) {
+Text(
+if (granted) "Enabled" else "Not enabled",
+modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+fontSize = 11.sp,
+fontWeight = FontWeight.Medium,
+color = if (granted) ZerocyGreen else Color.Gray
+)
 }
 }
 }
