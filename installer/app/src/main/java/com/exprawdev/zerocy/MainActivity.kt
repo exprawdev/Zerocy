@@ -23,7 +23,7 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.UserProfileChangeRequest
 import kotlinx.coroutines.launch
-
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
@@ -31,11 +31,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -163,6 +165,7 @@ onOpenBackgroundSettings = { openAppSettings() },
 onOpenUsageAccess = { openUsageAccessSettings() },
 onRequestBatteryExemption = { requestBatteryExemption() }
 )
+}
 }
 }
 
@@ -479,18 +482,32 @@ enabled = !isLoading,
 modifier = Modifier
 .fillMaxWidth()
 .height(52.dp),
-shape = RoundedCornerShape(14.dp)
+shape = RoundedCornerShape(14.dp),
+colors = ButtonDefaults.buttonColors(
+containerColor = Color.White,
+contentColor = Color(0xFF3C4043)
+),
+border = BorderStroke(1.dp, Color(0xFFDADCE0))
 ) {
 if (isLoading) {
 CircularProgressIndicator(
 modifier = Modifier.size(20.dp),
-color = Color.White,
+color = Color(0xFF4285F4),
 strokeWidth = 2.dp
 )
-Spacer(modifier = Modifier.width(10.dp))
+Spacer(modifier = Modifier.width(12.dp))
 Text("Signing in...")
 } else {
-Text("Continue with Google", fontWeight = FontWeight.SemiBold)
+Image(
+painter = painterResource(id = R.drawable.google_logo),
+contentDescription = "Google",
+modifier = Modifier.size(22.dp)
+)
+Spacer(modifier = Modifier.width(12.dp))
+Text(
+text = "Continue with Google",
+fontWeight = FontWeight.SemiBold
+)
 }
 }
 }
