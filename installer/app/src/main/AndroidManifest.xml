@@ -14,15 +14,13 @@
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
-    <!-- Media Read Access: Android 13+ -->
+    <!-- Media Read Access -->
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
-
-    <!-- Selected Photos Access: Android 14+ -->
     <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED" />
 
-    <!-- Legacy Storage Read: Android 12 and lower -->
+    <!-- Legacy Storage Read -->
     <uses-permission
         android:name="android.permission.READ_EXTERNAL_STORAGE"
         android:maxSdkVersion="32" />
@@ -55,19 +53,6 @@
             </intent-filter>
 
         </activity>
-
-        <!-- Notification Access: enabled manually by the device user -->
-        <service
-            android:name=".ZerocyNotificationListenerService"
-            android:label="Zerocy Notification Access"
-            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
-            android:exported="true">
-
-            <intent-filter>
-                <action android:name="android.service.notification.NotificationListenerService" />
-            </intent-filter>
-
-        </service>
 
     </application>
 
