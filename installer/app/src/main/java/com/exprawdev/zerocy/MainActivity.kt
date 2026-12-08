@@ -1,9 +1,16 @@
 
 package com.exprawdev.zerocy
 
+import android.Manifest
+import android.content.Intent
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.os.PowerManager
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.lifecycleScope
 import androidx.credentials.CredentialManager
 import androidx.credentials.GetCredentialRequest
@@ -12,6 +19,7 @@ import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.GoogleAuthProvider
+import com.google.firebase.auth.UserProfileChangeRequest
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -33,6 +41,7 @@ class MainActivity : ComponentActivity() {
     private var userName by mutableStateOf<String?>(null)
     private var errorMessage by mutableStateOf<String?>(null)
     private var isLoading by mutableStateOf(false)
+    private var isSavingProfile by mutableStateOf(false)
 
     private val authListener = FirebaseAuth.AuthStateListener { firebaseAuth ->
         val user = firebaseAuth.currentUser
@@ -47,14 +56,49 @@ class MainActivity : ComponentActivity() {
         credentialManager = CredentialManager.create(this)
         auth.addAuthStateListener(authListener)
 
+        val permissionLauncher = registerForActivityResult(
+            ActivityResultContracts.RequestMultiplePermissions()
+        ) { results ->
+            val locationGranted =
+                results[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+                results[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+
+            errorMessage = if (locationGranted) {
+                "Location permission granted. Background access must be enabled separately in Android settings."
+            } else {
+                "Location permission was not granted."
+            }
+        }
+
         setContent {
             ZerocyApp(
                 userEmail = userEmail,
                 userName = userName,
                 errorMessage = errorMessage,
                 isLoading = isLoading,
+                isSavingProfile = isSavingProfile,
                 onGoogleSignIn = { signInWithGoogle() },
-                onSignOut = { signOut() }
+                onSignOut = { signOut() },
+                onSaveProfile = { name -> updateProfileName(name) },
+                onRequestLocation = {
+                    val permissions = mutableListOf(
+                        Manifest.permission.ACCESS_FINE_LOCATION,
+                        Manifest.permission.ACCESS_COARSE_LOCATION
+                    )
+
+                    if (Build.VERSION.SDK_INT >= 33) {
+                        permissions.add(Manifest.permission.POST_NOTIFICATIONS)
+                    }
+
+                    permissionLauncher.launch(permissions.toTypedArray())
+                },
+                onOpenBackgroundSettings = {
+                    openAppSettings()
+                },
+                onRequestBatteryExemption = {
+                    requestBatteryExemption()
+                },
+                batteryExempt = isBatteryExempt()
             )
         }
     }
@@ -119,6 +163,37 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun updateProfileName(name: String) {
+        val cleanName = name.trim()
+        val user = auth.currentUser
+
+        if (user == null || cleanName.isBlank()) {
+            errorMessage = "Please enter a valid profile name."
+            return
+        }
+
+        isSavingProfile = true
+        errorMessage = null
+
+        val profileUpdates = UserProfileChangeRequest.Builder()
+            .setDisplayName(cleanName)
+            .build()
+
+        user.updateProfile(profileUpdates)
+            .addOnCompleteListener { task ->
+                isSavingProfile = false
+
+                if (task.isSuccessful) {
+                    userName = cleanName
+                    errorMessage = "Profile name updated successfully."
+                } else {
+                    errorMessage =
+                        task.exception?.localizedMessage
+                            ?: "Unable to update profile name."
+                }
+            }
+    }
+
     private fun signOut() {
         auth.signOut()
         errorMessage = null
@@ -132,6 +207,35 @@ class MainActivity : ComponentActivity() {
                 // Firebase session is already signed out.
             }
         }
+    }
+
+    private fun openAppSettings() {
+        val intent = Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.fromParts("package", packageName, null)
+        )
+        startActivity(intent)
+    }
+
+    private fun requestBatteryExemption() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            try {
+                val intent = Intent(
+                    Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    Uri.parse("package:$packageName")
+                )
+                startActivity(intent)
+            } catch (_: Exception) {
+                openAppSettings()
+            }
+        }
+    }
+
+    private fun isBatteryExempt(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true
+
+        val powerManager = getSystemService(POWER_SERVICE) as PowerManager
+        return powerManager.isIgnoringBatteryOptimizations(packageName)
     }
 
     override fun onDestroy() {
@@ -148,10 +252,20 @@ fun ZerocyApp(
     userName: String?,
     errorMessage: String?,
     isLoading: Boolean,
+    isSavingProfile: Boolean,
     onGoogleSignIn: () -> Unit,
-    onSignOut: () -> Unit
+    onSignOut: () -> Unit,
+    onSaveProfile: (String) -> Unit,
+    onRequestLocation: () -> Unit,
+    onOpenBackgroundSettings: () -> Unit,
+    onRequestBatteryExemption: () -> Unit,
+    batteryExempt: Boolean
 ) {
     val blue = Color(0xFF1675C8)
+    var showProfile by remember { mutableStateOf(false) }
+    var editedName by remember(userName) {
+        mutableStateOf(userName ?: "")
+    }
 
     MaterialTheme(
         colorScheme = lightColorScheme(
@@ -183,7 +297,7 @@ fun ZerocyApp(
                     color = Color.DarkGray
                 )
 
-                Spacer(modifier = Modifier.height(32.dp))
+                Spacer(modifier = Modifier.height(24.dp))
 
                 Card(
                     modifier = Modifier.fillMaxWidth(),
@@ -203,14 +317,9 @@ fun ZerocyApp(
                                 fontWeight = FontWeight.Bold
                             )
 
-                            Spacer(modifier = Modifier.height(12.dp))
+                            Spacer(modifier = Modifier.height(16.dp))
 
-                            Text(
-                                text = "Sign in with your Google account " +
-                                    "to continue.",
-                                fontSize = 14.sp,
-                                color = Color.DarkGray
-                            )
+                            Text("Sign in with your Google account to continue.")
 
                             Spacer(modifier = Modifier.height(24.dp))
 
@@ -225,49 +334,151 @@ fun ZerocyApp(
                                         color = Color.White,
                                         strokeWidth = 2.dp
                                     )
-                                    Spacer(
-                                        modifier = Modifier.width(10.dp)
-                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
                                     Text("Signing in...")
                                 } else {
                                     Text("Continue with Google")
                                 }
                             }
                         } else {
-                            Text(
-                                text = "Account Connected",
-                                fontSize = 21.sp,
-                                fontWeight = FontWeight.Bold
-                            )
+                            if (!showProfile) {
+                                Text(
+                                    text = "Account Connected",
+                                    fontSize = 21.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
 
-                            Spacer(modifier = Modifier.height(16.dp))
+                                Spacer(modifier = Modifier.height(12.dp))
 
-                            Text(
-                                text = userName ?: "Google User",
-                                fontWeight = FontWeight.SemiBold
-                            )
+                                Text(userName ?: "Google User")
+                                Text(
+                                    userEmail,
+                                    color = Color.DarkGray,
+                                    fontSize = 14.sp
+                                )
 
-                            Text(
-                                text = userEmail,
-                                color = Color.DarkGray,
-                                fontSize = 14.sp
-                            )
+                                Spacer(modifier = Modifier.height(20.dp))
 
-                            Spacer(modifier = Modifier.height(24.dp))
+                                Button(
+                                    onClick = { showProfile = true },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text("Profile")
+                                }
 
-                            Text(
-                                text = "Perangkat belum terhubung.",
-                                color = blue,
-                                fontWeight = FontWeight.Medium
-                            )
+                                Spacer(modifier = Modifier.height(10.dp))
 
-                            Spacer(modifier = Modifier.height(20.dp))
+                                Text(
+                                    text = "Device permissions",
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 18.sp
+                                )
 
-                            OutlinedButton(
-                                onClick = onSignOut,
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text("Sign Out")
+                                Spacer(modifier = Modifier.height(12.dp))
+
+                                OutlinedButton(
+                                    onClick = onRequestLocation,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text("Request Location Permission")
+                                }
+
+                                OutlinedButton(
+                                    onClick = onOpenBackgroundSettings,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text("Background Location Settings")
+                                }
+
+                                Spacer(modifier = Modifier.height(12.dp))
+
+                                Text(
+                                    text = if (batteryExempt) {
+                                        "Battery optimization exemption: Enabled"
+                                    } else {
+                                        "Battery optimization exemption: Not enabled"
+                                    },
+                                    fontSize = 13.sp,
+                                    color = if (batteryExempt) {
+                                        Color(0xFF16834A)
+                                    } else {
+                                        Color.DarkGray
+                                    }
+                                )
+
+                                OutlinedButton(
+                                    onClick = onRequestBatteryExemption,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text("Disable Battery Optimization")
+                                }
+
+                                Spacer(modifier = Modifier.height(20.dp))
+
+                                Text(
+                                    text = "Perangkat belum terhubung.",
+                                    color = blue,
+                                    fontWeight = FontWeight.Medium
+                                )
+
+                                Spacer(modifier = Modifier.height(16.dp))
+
+                                OutlinedButton(
+                                    onClick = onSignOut,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text("Sign Out")
+                                }
+                            } else {
+                                Text(
+                                    text = "Profile",
+                                    fontSize = 22.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+
+                                Spacer(modifier = Modifier.height(16.dp))
+
+                                Text(
+                                    text = "Account email: ${userEmail}",
+                                    fontSize = 13.sp,
+                                    color = Color.DarkGray
+                                )
+
+                                Spacer(modifier = Modifier.height(20.dp))
+
+                                OutlinedTextField(
+                                    value = editedName,
+                                    onValueChange = { editedName = it },
+                                    label = { Text("Profile Name") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+
+                                Spacer(modifier = Modifier.height(16.dp))
+
+                                Button(
+                                    onClick = { onSaveProfile(editedName) },
+                                    enabled = !isSavingProfile &&
+                                        editedName.isNotBlank(),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        if (isSavingProfile) {
+                                            "Saving..."
+                                        } else {
+                                            "Save Profile Name"
+                                        }
+                                    )
+                                }
+
+                                Spacer(modifier = Modifier.height(10.dp))
+
+                                OutlinedButton(
+                                    onClick = { showProfile = false },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text("Back")
+                                }
                             }
                         }
 
