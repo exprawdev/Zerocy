@@ -2,7 +2,9 @@
 package com.exprawdev.zerocy
 
 import android.Manifest
+import android.app.AppOpsManager
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -43,11 +45,52 @@ class MainActivity : ComponentActivity() {
     private var isLoading by mutableStateOf(false)
     private var isSavingProfile by mutableStateOf(false)
 
+    private var cameraGranted by mutableStateOf(false)
+    private var microphoneGranted by mutableStateOf(false)
+    private var usageAccessGranted by mutableStateOf(false)
+    private var batteryExempt by mutableStateOf(false)
+
     private val authListener = FirebaseAuth.AuthStateListener { firebaseAuth ->
         val user = firebaseAuth.currentUser
         userEmail = user?.email
         userName = user?.displayName
     }
+
+    private val locationPermissionLauncher =
+        registerForActivityResult(
+            ActivityResultContracts.RequestMultiplePermissions()
+        ) { results ->
+            val locationGranted =
+                results[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
+                results[Manifest.permission.ACCESS_COARSE_LOCATION] == true
+
+            errorMessage = if (locationGranted) {
+                "Location permission granted. Enable background access separately in Android settings."
+            } else {
+                "Location permission was not granted."
+            }
+        }
+
+    private val cameraMicrophoneLauncher =
+        registerForActivityResult(
+            ActivityResultContracts.RequestMultiplePermissions()
+        ) {
+            refreshPermissionStatus()
+
+            errorMessage = when {
+                cameraGranted && microphoneGranted ->
+                    "Camera and microphone permissions granted."
+
+                cameraGranted ->
+                    "Camera granted. Microphone permission is not enabled."
+
+                microphoneGranted ->
+                    "Microphone granted. Camera permission is not enabled."
+
+                else ->
+                    "Camera and microphone permissions were not granted."
+            }
+        }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -56,19 +99,7 @@ class MainActivity : ComponentActivity() {
         credentialManager = CredentialManager.create(this)
         auth.addAuthStateListener(authListener)
 
-        val permissionLauncher = registerForActivityResult(
-            ActivityResultContracts.RequestMultiplePermissions()
-        ) { results ->
-            val locationGranted =
-                results[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
-                results[Manifest.permission.ACCESS_COARSE_LOCATION] == true
-
-            errorMessage = if (locationGranted) {
-                "Location permission granted. Background access must be enabled separately in Android settings."
-            } else {
-                "Location permission was not granted."
-            }
-        }
+        refreshPermissionStatus()
 
         setContent {
             ZerocyApp(
@@ -77,9 +108,15 @@ class MainActivity : ComponentActivity() {
                 errorMessage = errorMessage,
                 isLoading = isLoading,
                 isSavingProfile = isSavingProfile,
+                cameraGranted = cameraGranted,
+                microphoneGranted = microphoneGranted,
+                usageAccessGranted = usageAccessGranted,
+                batteryExempt = batteryExempt,
+
                 onGoogleSignIn = { signInWithGoogle() },
                 onSignOut = { signOut() },
                 onSaveProfile = { name -> updateProfileName(name) },
+
                 onRequestLocation = {
                     val permissions = mutableListOf(
                         Manifest.permission.ACCESS_FINE_LOCATION,
@@ -87,19 +124,81 @@ class MainActivity : ComponentActivity() {
                     )
 
                     if (Build.VERSION.SDK_INT >= 33) {
-                        permissions.add(Manifest.permission.POST_NOTIFICATIONS)
+                        permissions.add(
+                            Manifest.permission.POST_NOTIFICATIONS
+                        )
                     }
 
-                    permissionLauncher.launch(permissions.toTypedArray())
+                    locationPermissionLauncher.launch(
+                        permissions.toTypedArray()
+                    )
                 },
+
+                onRequestCameraMicrophone = {
+                    cameraMicrophoneLauncher.launch(
+                        arrayOf(
+                            Manifest.permission.CAMERA,
+                            Manifest.permission.RECORD_AUDIO
+                        )
+                    )
+                },
+
                 onOpenBackgroundSettings = {
                     openAppSettings()
                 },
+
+                onOpenUsageAccess = {
+                    openUsageAccessSettings()
+                },
+
                 onRequestBatteryExemption = {
                     requestBatteryExemption()
-                },
-                batteryExempt = isBatteryExempt()
+                }
             )
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+
+        if (::auth.isInitialized) {
+            refreshPermissionStatus()
+        }
+    }
+
+    private fun refreshPermissionStatus() {
+        cameraGranted =
+            checkSelfPermission(Manifest.permission.CAMERA) ==
+                PackageManager.PERMISSION_GRANTED
+
+        microphoneGranted =
+            checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
+                PackageManager.PERMISSION_GRANTED
+
+        usageAccessGranted = isUsageAccessGranted()
+        batteryExempt = isBatteryExempt()
+    }
+
+    private fun isUsageAccessGranted(): Boolean {
+        val appOps = getSystemService(APP_OPS_SERVICE) as AppOpsManager
+
+        @Suppress("DEPRECATION")
+        val mode = appOps.checkOpNoThrow(
+            AppOpsManager.OPSTR_GET_USAGE_STATS,
+            android.os.Process.myUid(),
+            packageName
+        )
+
+        return mode == AppOpsManager.MODE_ALLOWED
+    }
+
+    private fun openUsageAccessSettings() {
+        try {
+            startActivity(
+                Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)
+            )
+        } catch (_: Exception) {
+            openAppSettings()
         }
     }
 
@@ -234,7 +333,9 @@ class MainActivity : ComponentActivity() {
     private fun isBatteryExempt(): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return true
 
-        val powerManager = getSystemService(POWER_SERVICE) as PowerManager
+        val powerManager =
+            getSystemService(POWER_SERVICE) as PowerManager
+
         return powerManager.isIgnoringBatteryOptimizations(packageName)
     }
 
@@ -253,16 +354,23 @@ fun ZerocyApp(
     errorMessage: String?,
     isLoading: Boolean,
     isSavingProfile: Boolean,
+    cameraGranted: Boolean,
+    microphoneGranted: Boolean,
+    usageAccessGranted: Boolean,
+    batteryExempt: Boolean,
     onGoogleSignIn: () -> Unit,
     onSignOut: () -> Unit,
     onSaveProfile: (String) -> Unit,
     onRequestLocation: () -> Unit,
+    onRequestCameraMicrophone: () -> Unit,
     onOpenBackgroundSettings: () -> Unit,
-    onRequestBatteryExemption: () -> Unit,
-    batteryExempt: Boolean
+    onOpenUsageAccess: () -> Unit,
+    onRequestBatteryExemption: () -> Unit
 ) {
     val blue = Color(0xFF1675C8)
+
     var showProfile by remember { mutableStateOf(false) }
+
     var editedName by remember(userName) {
         mutableStateOf(userName ?: "")
     }
@@ -319,7 +427,9 @@ fun ZerocyApp(
 
                             Spacer(modifier = Modifier.height(16.dp))
 
-                            Text("Sign in with your Google account to continue.")
+                            Text(
+                                "Sign in with your Google account to continue."
+                            )
 
                             Spacer(modifier = Modifier.height(24.dp))
 
@@ -366,15 +476,32 @@ fun ZerocyApp(
                                     Text("Profile")
                                 }
 
-                                Spacer(modifier = Modifier.height(10.dp))
+                                Spacer(modifier = Modifier.height(18.dp))
 
                                 Text(
-                                    text = "Device permissions",
+                                    text = "Device Permissions",
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 18.sp
                                 )
 
                                 Spacer(modifier = Modifier.height(12.dp))
+
+                                Text(
+                                    "Camera: ${if (cameraGranted) "Granted" else "Not granted"}"
+                                )
+
+                                Text(
+                                    "Microphone: ${if (microphoneGranted) "Granted" else "Not granted"}"
+                                )
+
+                                OutlinedButton(
+                                    onClick = onRequestCameraMicrophone,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text("Request Camera & Microphone")
+                                }
+
+                                Spacer(modifier = Modifier.height(10.dp))
 
                                 OutlinedButton(
                                     onClick = onRequestLocation,
@@ -390,13 +517,29 @@ fun ZerocyApp(
                                     Text("Background Location Settings")
                                 }
 
-                                Spacer(modifier = Modifier.height(12.dp))
+                                Spacer(modifier = Modifier.height(14.dp))
+
+                                Text(
+                                    text = "Usage Access: ${
+                                        if (usageAccessGranted) "Enabled"
+                                        else "Not enabled"
+                                    }"
+                                )
+
+                                OutlinedButton(
+                                    onClick = onOpenUsageAccess,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text("Open Usage Access Settings")
+                                }
+
+                                Spacer(modifier = Modifier.height(14.dp))
 
                                 Text(
                                     text = if (batteryExempt) {
-                                        "Battery optimization exemption: Enabled"
+                                        "Battery optimization: Exempt"
                                     } else {
-                                        "Battery optimization exemption: Not enabled"
+                                        "Battery optimization: Not exempt"
                                     },
                                     fontSize = 13.sp,
                                     color = if (batteryExempt) {
@@ -439,7 +582,7 @@ fun ZerocyApp(
                                 Spacer(modifier = Modifier.height(16.dp))
 
                                 Text(
-                                    text = "Account email: ${userEmail}",
+                                    text = "Account email: $userEmail",
                                     fontSize = 13.sp,
                                     color = Color.DarkGray
                                 )
