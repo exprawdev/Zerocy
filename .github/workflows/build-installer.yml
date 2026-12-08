@@ -1,5 +1,5 @@
 
-name: Build Zerocy Installer APK
+name: Build Zerocy APK
 
 on:
   workflow_dispatch:
@@ -27,12 +27,31 @@ jobs:
         with:
           gradle-version: "8.9"
 
-      - name: Build Installer APK
-        working-directory: installer
-        run: gradle assembleDebug
+      - name: Restore signing keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          test -n "$KEYSTORE_BASE64"
+          test -n "$KEYSTORE_PASSWORD"
+          test -n "$KEY_ALIAS"
+          test -n "$KEY_PASSWORD"
 
-      - name: Upload Installer APK
+          echo "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/zerocy-release.jks"
+
+          echo "KEYSTORE_FILE=$RUNNER_TEMP/zerocy-release.jks" >> "$GITHUB_ENV"
+          echo "KEYSTORE_PASSWORD=$KEYSTORE_PASSWORD" >> "$GITHUB_ENV"
+          echo "KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
+          echo "KEY_PASSWORD=$KEY_PASSWORD" >> "$GITHUB_ENV"
+
+      - name: Build signed Release APK
+        working-directory: installer
+        run: gradle assembleRelease
+
+      - name: Upload Release APK
         uses: actions/upload-artifact@v4
         with:
-          name: Zerocy-Installer-APK
-          path: installer/app/build/outputs/apk/debug/app-debug.apk
+          name: Zerocy-Release-APK
+          path: installer/app/build/outputs/apk/release/app-release.apk
