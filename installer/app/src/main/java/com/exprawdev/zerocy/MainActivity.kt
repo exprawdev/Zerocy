@@ -16,6 +16,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.lifecycle.lifecycleScope
 import androidx.credentials.CredentialManager
 import androidx.credentials.GetCredentialRequest
+import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.exceptions.GetCredentialException
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
@@ -25,13 +26,13 @@ import com.google.firebase.auth.UserProfileChangeRequest
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -70,8 +71,7 @@ private var microphoneGranted by mutableStateOf(false)
 private var usageAccessGranted by mutableStateOf(false)
 private var batteryExempt by mutableStateOf(false)
 
-private val authListener =
-FirebaseAuth.AuthStateListener { firebaseAuth ->
+private val authListener = FirebaseAuth.AuthStateListener { firebaseAuth ->
 val user = firebaseAuth.currentUser
 userEmail = user?.email
 userName = user?.displayName
@@ -81,11 +81,11 @@ private val locationPermissionLauncher =
 registerForActivityResult(
 ActivityResultContracts.RequestMultiplePermissions()
 ) { results ->
-val locationGranted =
+val granted =
 results[Manifest.permission.ACCESS_FINE_LOCATION] == true ||
 results[Manifest.permission.ACCESS_COARSE_LOCATION] == true
 
-errorMessage = if (locationGranted) {
+errorMessage = if (granted) {
 "Location permission granted."
 } else {
 "Location permission was not granted."
@@ -97,7 +97,6 @@ registerForActivityResult(
 ActivityResultContracts.RequestMultiplePermissions()
 ) {
 refreshPermissionStatus()
-
 errorMessage = when {
 cameraGranted && microphoneGranted ->
 "Camera and microphone permissions granted."
@@ -171,7 +170,9 @@ onRequestBatteryExemption = { requestBatteryExemption() }
 
 override fun onResume() {
 super.onResume()
-if (::auth.isInitialized) refreshPermissionStatus()
+if (::auth.isInitialized) {
+refreshPermissionStatus()
+}
 }
 
 private fun connectDevice(code: String) {
@@ -306,7 +307,7 @@ errorMessage = null
 lifecycleScope.launch {
 try {
 credentialManager.clearCredentialState(
-androidx.credentials.ClearCredentialStateRequest()
+ClearCredentialStateRequest()
 )
 } catch (_: Exception) {
 // Firebase session is already signed out.
@@ -400,8 +401,8 @@ Box(
 modifier = Modifier
 .fillMaxWidth()
 .background(
-color = ZerocyBlue,
-shape = RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp)
+ZerocyBlue,
+RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp)
 )
 .padding(horizontal = 24.dp, vertical = 30.dp)
 ) {
@@ -499,13 +500,13 @@ Spacer(modifier = Modifier.width(12.dp))
 Text("Signing in...")
 } else {
 Image(
-painter = painterResource(id = R.drawable.google_logo),
+painter = painterResource(R.drawable.google_logo),
 contentDescription = "Google",
 modifier = Modifier.size(22.dp)
 )
 Spacer(modifier = Modifier.width(12.dp))
 Text(
-text = "Continue with Google",
+"Continue with Google",
 fontWeight = FontWeight.SemiBold
 )
 }
@@ -519,9 +520,7 @@ ElevatedCard(
 modifier = Modifier.fillMaxWidth(),
 shape = RoundedCornerShape(22.dp)
 ) {
-Column(
-modifier = Modifier.padding(20.dp)
-) {
+Column(modifier = Modifier.padding(20.dp)) {
 Text(
 "Account Profile",
 fontSize = 20.sp,
@@ -529,11 +528,7 @@ fontWeight = FontWeight.Bold,
 color = ZerocyDark
 )
 Spacer(modifier = Modifier.height(8.dp))
-Text(
-userEmail,
-fontSize = 13.sp,
-color = Color.Gray
-)
+Text(userEmail, fontSize = 13.sp, color = Color.Gray)
 Spacer(modifier = Modifier.height(18.dp))
 OutlinedTextField(
 value = editedName,
@@ -642,7 +637,7 @@ color = Color.Gray
 ConnectionBadge(pairingConnected)
 }
 Spacer(modifier = Modifier.height(20.dp))
-Box(
+Row(
 modifier = Modifier
 .fillMaxWidth()
 .background(
@@ -650,9 +645,9 @@ if (pairingConnected) Color(0xFFE8F7EE)
 else Color(0xFFF0F4F9),
 RoundedCornerShape(16.dp)
 )
-.padding(16.dp)
+.padding(16.dp),
+verticalAlignment = Alignment.CenterVertically
 ) {
-Row(verticalAlignment = Alignment.CenterVertically) {
 Box(
 modifier = Modifier
 .size(12.dp)
@@ -675,7 +670,6 @@ else "Enter your Parent pairing code below.",
 fontSize = 12.sp,
 color = Color.DarkGray
 )
-}
 }
 }
 if (!pairingConnected) {
@@ -770,45 +764,35 @@ PermissionRow("Battery Optimization", batteryExempt)
 Spacer(modifier = Modifier.height(14.dp))
 OutlinedButton(
 onClick = onRequestCameraMicrophone,
-modifier = Modifier
-.fillMaxWidth()
-.height(48.dp),
+modifier = Modifier.fillMaxWidth().height(48.dp),
 shape = RoundedCornerShape(13.dp)
 ) {
 Text("Request Camera & Microphone")
 }
 OutlinedButton(
 onClick = onRequestLocation,
-modifier = Modifier
-.fillMaxWidth()
-.height(48.dp),
+modifier = Modifier.fillMaxWidth().height(48.dp),
 shape = RoundedCornerShape(13.dp)
 ) {
 Text("Request Location Permission")
 }
 OutlinedButton(
 onClick = onOpenBackgroundSettings,
-modifier = Modifier
-.fillMaxWidth()
-.height(48.dp),
+modifier = Modifier.fillMaxWidth().height(48.dp),
 shape = RoundedCornerShape(13.dp)
 ) {
 Text("Background Location Settings")
 }
 OutlinedButton(
 onClick = onOpenUsageAccess,
-modifier = Modifier
-.fillMaxWidth()
-.height(48.dp),
+modifier = Modifier.fillMaxWidth().height(48.dp),
 shape = RoundedCornerShape(13.dp)
 ) {
 Text("Open Usage Access Settings")
 }
 OutlinedButton(
 onClick = onRequestBatteryExemption,
-modifier = Modifier
-.fillMaxWidth()
-.height(48.dp),
+modifier = Modifier.fillMaxWidth().height(48.dp),
 shape = RoundedCornerShape(13.dp)
 ) {
 Text("Disable Battery Optimization")
@@ -849,12 +833,11 @@ fontSize = 13.sp
 
 OutlinedButton(
 onClick = onSignOut,
-modifier = Modifier
-.fillMaxWidth()
-.height(50.dp),
+modifier = Modifier.fillMaxWidth().height(50.dp),
 shape = RoundedCornerShape(14.dp)
 ) {
 Text("Sign Out", color = ZerocyRed)
+}
 }
 }
 }
