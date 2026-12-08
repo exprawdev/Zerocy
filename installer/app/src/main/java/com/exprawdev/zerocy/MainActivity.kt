@@ -27,19 +27,17 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 class MainActivity : ComponentActivity() {
-
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
         setContent {
-            ZerocyInstallerApp()
+            ZerocyApp()
         }
     }
 }
 
 @Composable
-fun ZerocyInstallerApp() {
-
+fun ZerocyApp() {
     val blue = Color(0xFF1675C8)
 
     MaterialTheme(
@@ -59,16 +57,15 @@ fun ZerocyInstallerApp() {
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
-
                 Text(
                     text = "Zerocy",
-                    fontSize = 32.sp,
+                    fontSize = 34.sp,
                     fontWeight = FontWeight.Bold,
                     color = blue
                 )
 
                 Text(
-                    text = "Device Installer",
+                    text = "Device Companion",
                     fontSize = 16.sp,
                     color = Color.DarkGray
                 )
@@ -89,29 +86,29 @@ fun ZerocyInstallerApp() {
                         modifier = Modifier.padding(22.dp)
                     ) {
                         Text(
-                            text = "Welcome",
-                            fontSize = 22.sp,
+                            text = "Device Connection",
+                            fontSize = 21.sp,
                             fontWeight = FontWeight.Bold
+                        )
+
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        Text(
+                            text = "Perangkat belum terhubung.",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = blue
                         )
 
                         Spacer(modifier = Modifier.height(10.dp))
 
                         Text(
-                            text = "Zerocy Installer membantu proses " +
-                                "pengunduhan dan pemasangan aplikasi " +
-                                "Child secara terpisah.",
+                            text = "Hubungkan Zerocy dengan akun " +
+                                "Zeropy Parent menggunakan kode pairing " +
+                                "yang diberikan oleh pemilik akun.",
                             fontSize = 14.sp,
                             color = Color.DarkGray,
                             lineHeight = 21.sp
-                        )
-
-                        Spacer(modifier = Modifier.height(20.dp))
-
-                        Text(
-                            text = "Installer siap dikonfigurasi.",
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = blue
                         )
                     }
                 }
