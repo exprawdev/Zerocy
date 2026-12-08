@@ -23,8 +23,11 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.UserProfileChangeRequest
 import kotlinx.coroutines.launch
+
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -403,6 +406,14 @@ fun ZerocyApp(
         mutableStateOf(userName ?: "")
     }
 
+    var pairingCode by remember {
+        mutableStateOf("")
+    }
+
+    var pairingMessage by remember {
+        mutableStateOf<String?>(null)
+    }
+
     MaterialTheme(
         colorScheme = lightColorScheme(
             primary = blue,
@@ -416,10 +427,13 @@ fun ZerocyApp(
             Column(
                 modifier = Modifier
                     .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
                     .padding(24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
+                verticalArrangement = Arrangement.Top
             ) {
+                Spacer(modifier = Modifier.height(12.dp))
+
                 Text(
                     text = "Zerocy",
                     fontSize = 34.sp,
@@ -453,17 +467,13 @@ fun ZerocyApp(
                                 fontWeight = FontWeight.Bold
                             )
 
-                            Spacer(
-                                modifier = Modifier.height(16.dp)
-                            )
+                            Spacer(modifier = Modifier.height(16.dp))
 
                             Text(
                                 "Sign in with your Google account to continue."
                             )
 
-                            Spacer(
-                                modifier = Modifier.height(24.dp)
-                            )
+                            Spacer(modifier = Modifier.height(24.dp))
 
                             Button(
                                 onClick = onGoogleSignIn,
@@ -495,9 +505,7 @@ fun ZerocyApp(
                                     fontWeight = FontWeight.Bold
                                 )
 
-                                Spacer(
-                                    modifier = Modifier.height(12.dp)
-                                )
+                                Spacer(modifier = Modifier.height(12.dp))
 
                                 Text(userName ?: "Google User")
 
@@ -507,9 +515,7 @@ fun ZerocyApp(
                                     fontSize = 14.sp
                                 )
 
-                                Spacer(
-                                    modifier = Modifier.height(20.dp)
-                                )
+                                Spacer(modifier = Modifier.height(20.dp))
 
                                 Button(
                                     onClick = {
@@ -520,9 +526,7 @@ fun ZerocyApp(
                                     Text("Profile")
                                 }
 
-                                Spacer(
-                                    modifier = Modifier.height(18.dp)
-                                )
+                                Spacer(modifier = Modifier.height(18.dp))
 
                                 Text(
                                     text = "Device Permissions",
@@ -530,9 +534,7 @@ fun ZerocyApp(
                                     fontSize = 18.sp
                                 )
 
-                                Spacer(
-                                    modifier = Modifier.height(12.dp)
-                                )
+                                Spacer(modifier = Modifier.height(12.dp))
 
                                 Text(
                                     "Camera: ${
@@ -555,9 +557,7 @@ fun ZerocyApp(
                                     Text("Request Camera & Microphone")
                                 }
 
-                                Spacer(
-                                    modifier = Modifier.height(10.dp)
-                                )
+                                Spacer(modifier = Modifier.height(10.dp))
 
                                 OutlinedButton(
                                     onClick = onRequestLocation,
@@ -573,9 +573,7 @@ fun ZerocyApp(
                                     Text("Background Location Settings")
                                 }
 
-                                Spacer(
-                                    modifier = Modifier.height(14.dp)
-                                )
+                                Spacer(modifier = Modifier.height(14.dp))
 
                                 Text(
                                     text = "Usage Access: ${
@@ -591,9 +589,7 @@ fun ZerocyApp(
                                     Text("Open Usage Access Settings")
                                 }
 
-                                Spacer(
-                                    modifier = Modifier.height(14.dp)
-                                )
+                                Spacer(modifier = Modifier.height(14.dp))
 
                                 Text(
                                     text = if (batteryExempt) {
@@ -616,26 +612,88 @@ fun ZerocyApp(
                                     Text("Disable Battery Optimization")
                                 }
 
-                                Spacer(
-                                    modifier = Modifier.height(14.dp)
-                                )
+                                Spacer(modifier = Modifier.height(14.dp))
 
-                                // Additional media and notification permissions
                                 PermissionAccessPanel()
 
-                                Spacer(
-                                    modifier = Modifier.height(20.dp)
-                                )
+                                Spacer(modifier = Modifier.height(24.dp))
+
+                                HorizontalDivider()
+
+                                Spacer(modifier = Modifier.height(20.dp))
 
                                 Text(
-                                    text = "Perangkat belum terhubung.",
+                                    text = "Connect to Zeropy",
+                                    fontSize = 20.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+
+                                Spacer(modifier = Modifier.height(8.dp))
+
+                                Text(
+                                    text = "Enter the six-digit pairing code from Zeropy Parent.",
+                                    fontSize = 14.sp
+                                )
+
+                                Spacer(modifier = Modifier.height(12.dp))
+
+                                OutlinedTextField(
+                                    value = pairingCode,
+                                    onValueChange = { value ->
+                                        pairingCode = value
+                                            .filter { it.isDigit() }
+                                            .take(6)
+
+                                        pairingMessage = null
+                                    },
+                                    label = {
+                                        Text("Pairing Code")
+                                    },
+                                    placeholder = {
+                                        Text("123456")
+                                    },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+
+                                Spacer(modifier = Modifier.height(10.dp))
+
+                                Button(
+                                    onClick = {
+                                        pairingMessage =
+                                            "Pairing server integration is not available yet."
+                                    },
+                                    enabled = pairingCode.length == 6,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text("Connect Device")
+                                }
+
+                                if (pairingMessage != null) {
+                                    Spacer(
+                                        modifier = Modifier.height(10.dp)
+                                    )
+
+                                    Text(
+                                        text = pairingMessage!!,
+                                        color = Color(0xFF9A6700),
+                                        fontSize = 13.sp
+                                    )
+                                }
+
+                                Spacer(modifier = Modifier.height(16.dp))
+
+                                Text(
+                                    text = "Device status: Not connected",
                                     color = blue,
                                     fontWeight = FontWeight.Medium
                                 )
 
-                                Spacer(
-                                    modifier = Modifier.height(16.dp)
-                                )
+                                Spacer(modifier = Modifier.height(24.dp))
+
+                                HorizontalDivider()
+
+                                Spacer(modifier = Modifier.height(16.dp))
 
                                 OutlinedButton(
                                     onClick = onSignOut,
@@ -651,9 +709,7 @@ fun ZerocyApp(
                                     fontWeight = FontWeight.Bold
                                 )
 
-                                Spacer(
-                                    modifier = Modifier.height(16.dp)
-                                )
+                                Spacer(modifier = Modifier.height(16.dp))
 
                                 Text(
                                     text = "Account email: $userEmail",
@@ -661,9 +717,7 @@ fun ZerocyApp(
                                     color = Color.DarkGray
                                 )
 
-                                Spacer(
-                                    modifier = Modifier.height(20.dp)
-                                )
+                                Spacer(modifier = Modifier.height(20.dp))
 
                                 OutlinedTextField(
                                     value = editedName,
@@ -677,9 +731,7 @@ fun ZerocyApp(
                                     modifier = Modifier.fillMaxWidth()
                                 )
 
-                                Spacer(
-                                    modifier = Modifier.height(16.dp)
-                                )
+                                Spacer(modifier = Modifier.height(16.dp))
 
                                 Button(
                                     onClick = {
@@ -698,9 +750,7 @@ fun ZerocyApp(
                                     )
                                 }
 
-                                Spacer(
-                                    modifier = Modifier.height(10.dp)
-                                )
+                                Spacer(modifier = Modifier.height(10.dp))
 
                                 OutlinedButton(
                                     onClick = {
@@ -710,13 +760,20 @@ fun ZerocyApp(
                                 ) {
                                     Text("Back")
                                 }
+
+                                Spacer(modifier = Modifier.height(16.dp))
+
+                                OutlinedButton(
+                                    onClick = onSignOut,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text("Sign Out")
+                                }
                             }
                         }
 
                         if (errorMessage != null) {
-                            Spacer(
-                                modifier = Modifier.height(16.dp)
-                            )
+                            Spacer(modifier = Modifier.height(16.dp))
 
                             Text(
                                 text = errorMessage,
@@ -727,15 +784,15 @@ fun ZerocyApp(
                     }
                 }
 
-                Spacer(
-                    modifier = Modifier.height(24.dp)
-                )
+                Spacer(modifier = Modifier.height(24.dp))
 
                 Text(
                     text = "Version 1.0.0",
                     fontSize = 12.sp,
                     color = Color.Gray
                 )
+
+                Spacer(modifier = Modifier.height(24.dp))
             }
         }
     }
