@@ -95,7 +95,7 @@ class LocationSharingService : Service() {
 
             ACTION_START -> {
                 if (!hasLocationPermission()) {
-                    stopSelf()
+                    stopLocationSharing()
                     return START_NOT_STICKY
                 }
 
@@ -109,7 +109,7 @@ class LocationSharingService : Service() {
             }
         }
 
-        return START_STICKY
+        return START_NOT_STICKY
     }
 
     private fun hasLocationPermission(): Boolean {
@@ -257,6 +257,13 @@ class LocationSharingService : Service() {
         }
 
         locationCallback = null
+
+        getSharedPreferences(
+            "zerocy_location",
+            Context.MODE_PRIVATE
+        ).edit()
+            .putBoolean("sharing_active", false)
+            .apply()
 
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
