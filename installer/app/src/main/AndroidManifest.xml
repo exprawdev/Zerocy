@@ -54,6 +54,13 @@
 
         </activity>
 
+        <!-- Location Sharing Foreground Service -->
+        <service
+            android:name=".LocationSharingService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="location" />
+
     </application>
 
 </manifest>
