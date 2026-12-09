@@ -58,7 +58,6 @@ dependencies {
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.activity:activity-compose:1.10.0")
 
-    // Google Location Services
     implementation("com.google.android.gms:play-services-location:21.3.0")
 
     implementation(platform("androidx.compose:compose-bom:2025.01.00"))
@@ -73,6 +72,9 @@ dependencies {
     implementation("androidx.credentials:credentials:1.3.0")
     implementation("androidx.credentials:credentials-play-services-auth:1.3.0")
     implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
+
+    // Google account profile photo loading
+    implementation("io.coil-kt:coil-compose:2.7.0")
 
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
