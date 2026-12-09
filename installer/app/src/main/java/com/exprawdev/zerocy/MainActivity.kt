@@ -58,6 +58,7 @@ class MainActivity : ComponentActivity() {
 
     private var userEmail by mutableStateOf<String?>(null)
     private var userName by mutableStateOf<String?>(null)
+    private var userPhotoUrl by mutableStateOf<String?>(null)
     private var errorMessage by mutableStateOf<String?>(null)
     private var isLoading by mutableStateOf(false)
     private var isSavingProfile by mutableStateOf(false)
@@ -75,6 +76,7 @@ class MainActivity : ComponentActivity() {
         val user = firebaseAuth.currentUser
         userEmail = user?.email
         userName = user?.displayName
+        userPhotoUrl = user?.photoUrl?.toString()
     }
 
     private val locationPermissionLauncher =
@@ -128,6 +130,7 @@ class MainActivity : ComponentActivity() {
             ZerocyApp(
                 userEmail = userEmail,
                 userName = userName,
+                userPhotoUrl = userPhotoUrl,
                 errorMessage = errorMessage,
                 isLoading = isLoading,
                 isSavingProfile = isSavingProfile,
@@ -355,6 +358,7 @@ class MainActivity : ComponentActivity() {
 fun ZerocyApp(
     userEmail: String?,
     userName: String?,
+    userPhotoUrl: String?,
     errorMessage: String?,
     isLoading: Boolean,
     isSavingProfile: Boolean,
@@ -527,7 +531,31 @@ fun ZerocyApp(
                                         color = ZerocyDark
                                     )
                                     Spacer(modifier = Modifier.height(8.dp))
-                                    Text(userEmail, fontSize = 13.sp, color = Color.Gray)
+
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        GoogleProfileAvatar(
+                                            photoUrl = userPhotoUrl,
+                                            displayName = userName,
+                                            size = 58.dp
+                                        )
+                                        Spacer(modifier = Modifier.width(12.dp))
+                                        Column {
+                                            Text(
+                                                userName ?: "Google User",
+                                                fontSize = 16.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = ZerocyDark
+                                            )
+                                            Text(
+                                                userEmail,
+                                                fontSize = 12.sp,
+                                                color = Color.Gray
+                                            )
+                                        }
+                                    }
+
                                     Spacer(modifier = Modifier.height(18.dp))
                                     OutlinedTextField(
                                         value = editedName,
@@ -567,18 +595,11 @@ fun ZerocyApp(
                                         modifier = Modifier.fillMaxWidth(),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Surface(
-                                            shape = CircleShape,
-                                            color = Color(0xFFE4F1FF)
-                                        ) {
-                                            Text(
-                                                "U",
-                                                modifier = Modifier.padding(13.dp),
-                                                fontSize = 21.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = ZerocyBlue
-                                            )
-                                        }
+                                        GoogleProfileAvatar(
+                                            photoUrl = userPhotoUrl,
+                                            displayName = userName,
+                                            size = 48.dp
+                                        )
                                         Spacer(modifier = Modifier.width(12.dp))
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(
