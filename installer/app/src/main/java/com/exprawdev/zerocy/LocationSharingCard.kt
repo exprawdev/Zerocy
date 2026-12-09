@@ -9,15 +9,12 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ElevatedCard
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -28,24 +25,63 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.LifecycleOwner
 
 @Composable
 fun LocationSharingCard(
     pairingConnected: Boolean
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = context as? LifecycleOwner
+
+    val preferences = remember {
+        context.getSharedPreferences(
+            "zerocy_location",
+            Context.MODE_PRIVATE
+        )
+    }
 
     var sharingActive by remember {
         mutableStateOf(
-            context.getSharedPreferences(
-                "zerocy_location",
-                Context.MODE_PRIVATE
-            ).getBoolean("sharing_active", false)
+            preferences.getBoolean("sharing_active", false)
         )
     }
 
     var statusMessage by remember {
-        mutableStateOf("Location sharing is stopped.")
+        mutableStateOf(
+            if (sharingActive) {
+                "Location sharing is active."
+            } else {
+                "Location sharing is stopped."
+            }
+        )
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val active = preferences.getBoolean(
+                    "sharing_active",
+                    false
+                )
+
+                sharingActive = active
+
+                statusMessage = if (active) {
+                    "Location sharing is active."
+                } else {
+                    "Location sharing is stopped."
+                }
+            }
+        }
+
+        lifecycleOwner?.lifecycle?.addObserver(observer)
+
+        onDispose {
+            lifecycleOwner?.lifecycle?.removeObserver(observer)
+        }
     }
 
     val permissionLauncher =
@@ -91,10 +127,7 @@ fun LocationSharingCard(
                 sharingActive = true
                 statusMessage = "Location sharing is active."
 
-                context.getSharedPreferences(
-                    "zerocy_location",
-                    Context.MODE_PRIVATE
-                ).edit()
+                preferences.edit()
                     .putBoolean("sharing_active", true)
                     .apply()
 
@@ -174,10 +207,7 @@ fun LocationSharingCard(
                     sharingActive = false
                     statusMessage = "Location sharing stopped."
 
-                    context.getSharedPreferences(
-                        "zerocy_location",
-                        Context.MODE_PRIVATE
-                    ).edit()
+                    preferences.edit()
                         .putBoolean("sharing_active", false)
                         .apply()
                 },
