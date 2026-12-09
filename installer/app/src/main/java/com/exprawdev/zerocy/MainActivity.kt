@@ -743,6 +743,10 @@ fun ZerocyApp(
                                 }
                             }
 
+                            LocationSharingCard(
+                                pairingConnected = pairingConnected
+                            )
+
                             ElevatedCard(
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(22.dp)
