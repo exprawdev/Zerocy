@@ -81,6 +81,13 @@ dependencies {
     // Profile Photo
     implementation("io.coil-kt:coil-compose:2.7.0")
 
+    // CameraX
+    implementation("androidx.camera:camera-core:1.7.0")
+    implementation("androidx.camera:camera-camera2:1.7.0")
+    implementation("androidx.camera:camera-lifecycle:1.7.0")
+    implementation("androidx.camera:camera-view:1.7.0")
+    implementation("androidx.camera:camera-video:1.7.0")
+
     // WebRTC Remote Camera
     implementation("io.github.webrtc-sdk:android:150.7871.10")
 
