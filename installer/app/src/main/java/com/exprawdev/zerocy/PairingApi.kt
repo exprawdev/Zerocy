@@ -6,7 +6,9 @@ import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -16,11 +18,12 @@ import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
 
 object PairingApi {
 
-    const val BASE_URL =
-        "https://zeropy-api.exprawdev.workers.dev"
+    const val BASE_URL = "https://zeropy-api.exprawdev.workers.dev"
 
     private const val PREFS = "zerocy_secure_pairing"
     private const val DEVICE_TOKEN = "device_token"
@@ -32,6 +35,36 @@ object PairingApi {
         val message: String,
         val connected: Boolean = false
     )
+
+    private suspend fun getFirebaseIdToken(): String {
+        val user = FirebaseAuth.getInstance().currentUser
+            ?: throw Exception("Please sign in with Google first.")
+
+        val result = suspendCancellableCoroutine { continuation ->
+            user.getIdToken(true).addOnCompleteListener { task ->
+                if (!continuation.isActive) return@addOnCompleteListener
+
+                if (task.isSuccessful) {
+                    val token = task.result?.token
+
+                    if (!token.isNullOrBlank()) {
+                        continuation.resume(token)
+                    } else {
+                        continuation.resumeWithException(
+                            Exception("Firebase ID Token is empty.")
+                        )
+                    }
+                } else {
+                    continuation.resumeWithException(
+                        task.exception
+                            ?: Exception("Unable to obtain Firebase ID Token.")
+                    )
+                }
+            }
+        }
+
+        return result
+    }
 
     suspend fun pair(
         context: Context,
@@ -45,24 +78,47 @@ object PairingApi {
                 )
             }
 
+            val firebaseToken = getFirebaseIdToken()
+
             val deviceName =
                 "${Build.MANUFACTURER} ${Build.MODEL}".trim()
+
+            val oldDeviceToken =
+                readToken(context, DEVICE_TOKEN)
 
             val body = JSONObject()
             body.put("pairing_code", pairingCode)
             body.put("device_name", deviceName)
 
+            if (!oldDeviceToken.isNullOrBlank()) {
+                body.put("device_token", oldDeviceToken)
+            }
+
             val response = request(
                 method = "POST",
                 path = "/api/child/pair",
-                body = body
+                body = body,
+                bearerToken = firebaseToken
             )
 
             if (response.code !in 200..299) {
                 return@withContext PairingResult(
                     false,
                     response.json.optString(
-                        "error",
+                        "message",
+                        response.json.optString(
+                            "error",
+                            "Pairing failed."
+                        )
+                    )
+                )
+            }
+
+            if (!response.json.optBoolean("success", false)) {
+                return@withContext PairingResult(
+                    false,
+                    response.json.optString(
+                        "message",
                         "Pairing failed."
                     )
                 )
@@ -87,9 +143,16 @@ object PairingApi {
             saveToken(context, DEVICE_TOKEN, deviceToken)
             saveToken(context, SESSION_TOKEN, sessionToken)
 
+            val reused =
+                response.json.optBoolean("reused_existing_account", false)
+
             PairingResult(
                 true,
-                "Device connected successfully.",
+                if (reused) {
+                    "Existing Zerocy account connected successfully."
+                } else {
+                    "New Zerocy account registered successfully."
+                },
                 true
             )
 
@@ -138,7 +201,7 @@ object PairingApi {
                     return@withContext PairingResult(
                         false,
                         authResponse.json.optString(
-                            "error",
+                            "message",
                             "Device session could not be restored."
                         )
                     )
@@ -173,7 +236,7 @@ object PairingApi {
                 return@withContext PairingResult(
                     false,
                     meResponse.json.optString(
-                        "error",
+                        "message",
                         "Device session is no longer valid."
                     )
                 )
@@ -241,14 +304,14 @@ object PairingApi {
             body.put("longitude", longitude)
             body.put("location_accuracy", accuracy.toDouble())
 
-            var response = request(
+            var result = request(
                 method = "POST",
                 path = "/api/child/telemetry",
                 body = body,
                 bearerToken = sessionToken
             )
 
-            if (response.code == 401) {
+            if (result.code == 401) {
                 context.getSharedPreferences(
                     PREFS,
                     Context.MODE_PRIVATE
@@ -269,7 +332,7 @@ object PairingApi {
                     return@withContext false
                 }
 
-                response = request(
+                result = request(
                     method = "POST",
                     path = "/api/child/telemetry",
                     body = body,
@@ -277,7 +340,7 @@ object PairingApi {
                 )
             }
 
-            response.code in 200..299
+            result.code in 200..299
 
         } catch (_: Exception) {
             false
@@ -434,7 +497,6 @@ object PairingApi {
             .build()
 
         generator.init(spec)
-
         return generator.generateKey()
     }
 
@@ -450,8 +512,7 @@ object PairingApi {
         val encrypted =
             cipher.doFinal(value.toByteArray(Charsets.UTF_8))
 
-        val iv = cipher.iv
-        val combined = iv + encrypted
+        val combined = cipher.iv + encrypted
 
         return Base64.encodeToString(
             combined,
