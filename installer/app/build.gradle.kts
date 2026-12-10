@@ -55,26 +55,35 @@ kotlin {
 }
 
 dependencies {
+    // Android Core
     implementation("androidx.core:core-ktx:1.15.0")
     implementation("androidx.activity:activity-compose:1.10.0")
 
+    // Location
     implementation("com.google.android.gms:play-services-location:21.3.0")
 
+    // Jetpack Compose
     implementation(platform("androidx.compose:compose-bom:2025.01.00"))
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.ui:ui-graphics")
     implementation("androidx.compose.ui:ui-tooling-preview")
     implementation("androidx.compose.material3:material3")
 
+    // Firebase
     implementation(platform("com.google.firebase:firebase-bom:35.2.0"))
     implementation("com.google.firebase:firebase-auth")
 
+    // Google Sign-In
     implementation("androidx.credentials:credentials:1.3.0")
     implementation("androidx.credentials:credentials-play-services-auth:1.3.0")
     implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
 
-    // Google account profile photo loading
+    // Profile Photo
     implementation("io.coil-kt:coil-compose:2.7.0")
 
+    // WebRTC Remote Camera
+    implementation("io.github.webrtc-sdk:android:150.7871.10")
+
+    // Debug
     debugImplementation("androidx.compose.ui:ui-tooling")
 }
