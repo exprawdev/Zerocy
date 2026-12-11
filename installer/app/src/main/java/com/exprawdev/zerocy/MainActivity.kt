@@ -1,3 +1,4 @@
+
 package com.exprawdev.zerocy
 
 import android.Manifest
@@ -22,6 +23,7 @@ import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.GoogleAuthProvider
 import com.google.firebase.auth.UserProfileChangeRequest
+import com.google.firebase.messaging.FirebaseMessaging
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -141,6 +143,7 @@ class MainActivity : ComponentActivity() {
                     if (result.connected) result.message else null
 
                 if (result.connected) {
+                    registerFcmToken()
                     startLocationSharingIfReady()
                     startRemoteCameraMonitor()
                 }
@@ -233,6 +236,7 @@ class MainActivity : ComponentActivity() {
         }
 
         if (pairingConnected) {
+            registerFcmToken()
             startLocationSharingIfReady()
             startRemoteCameraMonitor()
         }
@@ -261,6 +265,48 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun registerFcmToken() {
+
+        if (!pairingConnected) return
+
+        FirebaseMessaging.getInstance().token
+            .addOnCompleteListener { task ->
+
+                if (!task.isSuccessful) {
+                    android.util.Log.e(
+                        "ZerocyFCM",
+                        "Unable to get FCM token",
+                        task.exception
+                    )
+                    return@addOnCompleteListener
+                }
+
+                val token = task.result ?: return@addOnCompleteListener
+
+                Thread {
+                    try {
+                        RemoteCameraApi.registerFcmToken(
+                            applicationContext,
+                            token
+                        )
+
+                        android.util.Log.d(
+                            "ZerocyFCM",
+                            "FCM token registered successfully"
+                        )
+
+                    } catch (e: Exception) {
+
+                        android.util.Log.e(
+                            "ZerocyFCM",
+                            "FCM token registration failed",
+                            e
+                        )
+                    }
+                }.start()
+            }
+    }
+
     private fun connectDevice(code: String) {
 
         if (pairingLoading || pairingConnected) {
@@ -282,6 +328,7 @@ class MainActivity : ComponentActivity() {
                 pairingMessage = result.message
 
                 if (result.connected) {
+                    registerFcmToken()
                     startLocationSharingIfReady()
                     startRemoteCameraMonitor()
                 }
@@ -361,7 +408,8 @@ class MainActivity : ComponentActivity() {
 
         return mode == AppOpsManager.MODE_ALLOWED
     }
-        private fun openUsageAccessSettings() {
+
+    private fun openUsageAccessSettings() {
         try {
             startActivity(
                 Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)
@@ -498,8 +546,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun requestBatteryExemption() {
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+           if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             try {
                 val intent = Intent(
                     Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
@@ -942,7 +989,7 @@ fun ZerocyApp(
                                     ) {
 
                                         Column(
-                                                                                        modifier = Modifier.weight(1f)
+                                            modifier = Modifier.weight(1f)
                                         ) {
 
                                             Text(
@@ -996,9 +1043,8 @@ fun ZerocyApp(
                                             modifier = Modifier.width(10.dp)
                                         )
 
-                                        Column {
-
-                                            Text(
+                                        Column {     
+                                                                                        Text(
                                                 if (pairingConnected) {
                                                     "Device connected"
                                                 } else {
@@ -1210,7 +1256,7 @@ fun ZerocyApp(
                                         onClick = onRequestBatteryExemption,
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .height(48.dp),
+                                            .height(50.dp),
                                         shape = RoundedCornerShape(13.dp)
                                     ) {
                                         Text("Disable Battery Optimization")
@@ -1362,4 +1408,3 @@ private fun PermissionRow(
         }
     }
 }
-                                            
