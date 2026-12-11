@@ -17,6 +17,7 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
@@ -24,6 +25,8 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import org.webrtc.AudioSource
+import org.webrtc.AudioTrack
 import org.webrtc.Camera2Enumerator
 import org.webrtc.CameraVideoCapturer
 import org.webrtc.DefaultVideoDecoderFactory
@@ -54,6 +57,8 @@ class RemoteCameraService : Service() {
         private const val TAG = "ZerocyRemoteCamera"
         private const val CHANNEL_ID = "zerocy_remote_camera"
         private const val NOTIFICATION_ID = 2002
+
+        private const val STREAM_ID = "zerocy-camera-stream"
 
         fun start(context: Context, sessionId: String) {
             if (sessionId.isBlank()) return
@@ -104,13 +109,25 @@ class RemoteCameraService : Service() {
 
     private var videoSource: VideoSource? = null
     private var videoTrack: VideoTrack? = null
+
+    private var audioSource: AudioSource? = null
+    private var audioTrack: AudioTrack? = null
+
     private var surfaceTextureHelper: SurfaceTextureHelper? = null
     private var cameraCapturer: CameraVideoCapturer? = null
 
     private var lastSignalTimestamp = 0L
+    private var lastControlTimestamp = 0L
+
     private val processedSignals = mutableSetOf<String>()
+    private val processedControls = mutableSetOf<String>()
+
+    private var signalMonitorJob: Job? = null
+    private var controlMonitorJob: Job? = null
+
     private var isStarting = false
     private var isCameraRunning = false
+    private var isStopping = false
 
     override fun onCreate() {
         super.onCreate()
@@ -124,6 +141,7 @@ class RemoteCameraService : Service() {
     ): Int {
 
         when (intent?.action) {
+
             ACTION_STOP -> {
                 stopCameraService()
                 return START_NOT_STICKY
@@ -138,12 +156,17 @@ class RemoteCameraService : Service() {
                     return START_NOT_STICKY
                 }
 
-                if (isStarting && sessionId == requestedSession) {
+                if (
+                    sessionId == requestedSession &&
+                    (isStarting || isCameraRunning)
+                ) {
                     return START_NOT_STICKY
                 }
 
                 if (sessionId != requestedSession) {
+                    cancelMonitorJobs()
                     releaseCameraResources()
+                    resetSessionState()
                 }
 
                 sessionId = requestedSession
@@ -159,7 +182,7 @@ class RemoteCameraService : Service() {
     }
 
     private fun startCameraForeground() {
-        if (isStarting) return
+        if (isStarting || isCameraRunning || isStopping) return
 
         if (!hasCameraPermission()) {
             Log.e(TAG, "Camera permission is missing")
@@ -170,7 +193,22 @@ class RemoteCameraService : Service() {
         try {
             val notification = createNotification()
 
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                var serviceType =
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
+
+                if (hasMicrophonePermission()) {
+                    serviceType =
+                        serviceType or
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
+                }
+
+                startForeground(
+                    NOTIFICATION_ID,
+                    notification,
+                    serviceType
+                )
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 startForeground(
                     NOTIFICATION_ID,
                     notification,
@@ -182,8 +220,9 @@ class RemoteCameraService : Service() {
                     notification
                 )
             }
+
         } catch (e: Exception) {
-            Log.e(TAG, "Foreground camera service was blocked", e)
+            Log.e(TAG, "Foreground service was blocked", e)
             stopSelf()
             return
         }
@@ -196,14 +235,18 @@ class RemoteCameraService : Service() {
                 startCameraCapture()
                 createPeerConnection()
                 createAndSendOffer()
+
                 startSignalMonitor()
                 startControlMonitor()
 
                 isCameraRunning = true
+                isStarting = false
 
                 Log.i(TAG, "Remote Camera started")
+
             } catch (e: Exception) {
                 Log.e(TAG, "Remote Camera startup failed", e)
+
                 withContext(Dispatchers.Main) {
                     stopCameraService()
                 }
@@ -217,6 +260,12 @@ class RemoteCameraService : Service() {
         ) == PackageManager.PERMISSION_GRANTED
     }
 
+    private fun hasMicrophonePermission(): Boolean {
+        return checkSelfPermission(
+            Manifest.permission.RECORD_AUDIO
+        ) == PackageManager.PERMISSION_GRANTED
+    }
+
     private fun initializeWebRtc() {
         PeerConnectionFactory.initialize(
             PeerConnectionFactory.InitializationOptions
@@ -226,14 +275,17 @@ class RemoteCameraService : Service() {
 
         eglBase = EglBase.create()
 
+        val egl = eglBase
+            ?: throw Exception("WebRTC EGL is unavailable.")
+
         val encoderFactory = DefaultVideoEncoderFactory(
-            eglBase!!.eglBaseContext,
+            egl.eglBaseContext,
             true,
             true
         )
 
         val decoderFactory = DefaultVideoDecoderFactory(
-            eglBase!!.eglBaseContext
+            egl.eglBaseContext
         )
 
         factory = PeerConnectionFactory.builder()
@@ -250,7 +302,6 @@ class RemoteCameraService : Service() {
         }
 
         val enumerator = Camera2Enumerator(this)
-
         val cameraNames = enumerator.deviceNames
 
         if (cameraNames.isEmpty()) {
@@ -264,9 +315,7 @@ class RemoteCameraService : Service() {
         val capturer = enumerator.createCapturer(
             selectedCamera,
             null
-        ) ?: throw Exception(
-            "Unable to initialize camera."
-        )
+        ) ?: throw Exception("Unable to initialize camera.")
 
         cameraCapturer = capturer
 
@@ -276,12 +325,13 @@ class RemoteCameraService : Service() {
         val helper = SurfaceTextureHelper.create(
             "ZerocyCameraCapture",
             egl.eglBaseContext
+        ) ?: throw Exception(
+            "Unable to create camera texture helper."
         )
 
         surfaceTextureHelper = helper
 
         val source = factory!!.createVideoSource(false)
-
         videoSource = source
 
         capturer.initialize(
@@ -290,11 +340,50 @@ class RemoteCameraService : Service() {
             source.capturerObserver
         )
 
-        capturer.startCapture(
-            1280,
-            720,
-            24
+        val captureProfiles = listOf(
+            Triple(1920, 1080, 30),
+            Triple(1280, 720, 30),
+            Triple(1280, 720, 24)
         )
+
+        var captureStarted = false
+
+        for (profile in captureProfiles) {
+            try {
+                capturer.startCapture(
+                    profile.first,
+                    profile.second,
+                    profile.third
+                )
+
+                captureStarted = true
+
+                Log.i(
+                    TAG,
+                    "Camera capture: ${profile.first}x${profile.second} @ ${profile.third} FPS"
+                )
+
+                break
+
+            } catch (e: Exception) {
+                Log.w(
+                    TAG,
+                    "Capture profile failed: ${profile.first}x${profile.second}",
+                    e
+                )
+
+                try {
+                    capturer.stopCapture()
+                } catch (_: Exception) {
+                }
+            }
+        }
+
+        if (!captureStarted) {
+            throw Exception(
+                "Unable to start camera with supported capture profiles."
+            )
+        }
 
         videoTrack = factory!!.createVideoTrack(
             "zerocy-camera-video",
@@ -324,13 +413,75 @@ class RemoteCameraService : Service() {
             "Unable to create WebRTC connection."
         )
 
-        val track = videoTrack
+        val connection = peerConnection
+            ?: throw Exception("Peer connection is missing.")
+
+        val video = videoTrack
             ?: throw Exception("Camera video track is missing.")
 
-        peerConnection?.addTrack(
-            track,
-            listOf("zerocy-camera-stream")
+        connection.addTrack(
+            video,
+            listOf(STREAM_ID)
         )
+
+        if (hasMicrophonePermission()) {
+            createMicrophoneTrack(connection)
+        } else {
+            Log.i(
+                TAG,
+                "Microphone permission not granted. Video-only mode."
+            )
+        }
+    }
+
+    private fun createMicrophoneTrack(
+        connection: PeerConnection
+    ) {
+        if (!hasMicrophonePermission()) {
+            Log.w(TAG, "Microphone permission is unavailable.")
+            return
+        }
+
+        val constraints = MediaConstraints().apply {
+            mandatory.add(
+                MediaConstraints.KeyValuePair(
+                    "googEchoCancellation",
+                    "true"
+                )
+            )
+
+            mandatory.add(
+                MediaConstraints.KeyValuePair(
+                    "googNoiseSuppression",
+                    "true"
+                )
+            )
+
+            mandatory.add(
+                MediaConstraints.KeyValuePair(
+                    "googAutoGainControl",
+                    "true"
+                )
+            )
+        }
+
+        val source = factory!!.createAudioSource(constraints)
+        audioSource = source
+
+        val track = factory!!.createAudioTrack(
+            "zerocy-microphone-audio",
+            source
+        )
+
+        audioTrack = track
+        track.setEnabled(true)
+
+        connection.addTrack(
+            track,
+            listOf(STREAM_ID)
+        )
+
+        Log.i(TAG, "Microphone audio track added.")
     }
 
     private fun createPeerObserver(): PeerConnection.Observer {
@@ -420,8 +571,6 @@ class RemoteCameraService : Service() {
         val connection = peerConnection
             ?: throw Exception("Peer connection is missing.")
 
-        val constraints = MediaConstraints()
-
         connection.createOffer(
             object : SdpObserver {
 
@@ -434,8 +583,14 @@ class RemoteCameraService : Service() {
                             override fun onSetSuccess() {
                                 serviceScope.launch {
                                     val payload = JSONObject().apply {
-                                        put("type", description.type.canonicalForm())
-                                        put("sdp", description.description)
+                                        put(
+                                            "type",
+                                            description.type.canonicalForm()
+                                        )
+                                        put(
+                                            "sdp",
+                                            description.description
+                                        )
                                     }
 
                                     sendSignal("offer", payload)
@@ -451,9 +606,11 @@ class RemoteCameraService : Service() {
 
                             override fun onCreateSuccess(
                                 description: SessionDescription
-                            ) {}
+                            ) {
+                            }
 
-                            override fun onCreateFailure(error: String) {}
+                            override fun onCreateFailure(error: String) {
+                            }
                         },
                         description
                     )
@@ -463,11 +620,13 @@ class RemoteCameraService : Service() {
                     Log.e(TAG, "Offer creation failed: $error")
                 }
 
-                override fun onSetSuccess() {}
+                override fun onSetSuccess() {
+                }
 
-                override fun onSetFailure(error: String) {}
+                override fun onSetFailure(error: String) {
+                }
             },
-            constraints
+            MediaConstraints()
         )
     }
 
@@ -490,7 +649,9 @@ class RemoteCameraService : Service() {
     }
 
     private fun startSignalMonitor() {
-        serviceScope.launch {
+        signalMonitorJob?.cancel()
+
+        signalMonitorJob = serviceScope.launch {
             while (isActive && sessionId != null) {
                 try {
                     val id = sessionId ?: break
@@ -516,12 +677,15 @@ class RemoteCameraService : Service() {
                             signal.optLong("created_at", 0L)
                         )
 
-                        if (signal.optString("sender_role") != "parent") {
+                        if (
+                            signal.optString("sender_role") != "parent"
+                        ) {
                             continue
                         }
 
                         processSignal(signal)
                     }
+
                 } catch (e: Exception) {
                     Log.e(TAG, "Signal polling failed", e)
                 }
@@ -537,6 +701,7 @@ class RemoteCameraService : Service() {
             ?: JSONObject()
 
         when (type) {
+
             "answer" -> {
                 val sdp = payload.optString("sdp")
 
@@ -549,6 +714,7 @@ class RemoteCameraService : Service() {
                     withContext(Dispatchers.Main) {
                         peerConnection?.setRemoteDescription(
                             object : SdpObserver {
+
                                 override fun onSetSuccess() {
                                     Log.i(TAG, "Remote answer applied")
                                 }
@@ -559,9 +725,11 @@ class RemoteCameraService : Service() {
 
                                 override fun onCreateSuccess(
                                     description: SessionDescription
-                                ) {}
+                                ) {
+                                }
 
-                                override fun onCreateFailure(error: String) {}
+                                override fun onCreateFailure(error: String) {
+                                }
                             },
                             description
                         )
@@ -588,18 +756,15 @@ class RemoteCameraService : Service() {
             }
 
             "end" -> {
-                withContext(Dispatchers.Main) {
-                    stopCameraService()
-                }
+                stopCameraService()
             }
         }
     }
 
     private fun startControlMonitor() {
-        serviceScope.launch {
-            var lastControlTimestamp = 0L
-            val processedControls = mutableSetOf<String>()
+        controlMonitorJob?.cancel()
 
+        controlMonitorJob = serviceScope.launch {
             while (isActive && sessionId != null) {
                 try {
                     val id = sessionId ?: break
@@ -625,18 +790,26 @@ class RemoteCameraService : Service() {
                             control.optLong("created_at", 0L)
                         )
 
-                        if (control.optString("sender_role") != "parent") {
+                        if (
+                            control.optString("sender_role") != "parent"
+                        ) {
                             continue
                         }
 
                         when (control.optString("control_type")) {
+
                             "switch_camera" -> {
                                 withContext(Dispatchers.Main) {
                                     switchCamera()
                                 }
                             }
+
+                            "stop_camera" -> {
+                                stopCameraService()
+                            }
                         }
                     }
+
                 } catch (e: Exception) {
                     Log.e(TAG, "Control polling failed", e)
                 }
@@ -647,10 +820,9 @@ class RemoteCameraService : Service() {
     }
 
     private fun switchCamera() {
-        val capturer = cameraCapturer
-            ?: return
+        val capturer = cameraCapturer ?: return
 
-        if (capturer is CameraVideoCapturer) {
+        try {
             capturer.switchCamera(
                 object : CameraVideoCapturer.CameraSwitchHandler {
 
@@ -668,6 +840,8 @@ class RemoteCameraService : Service() {
                     }
                 }
             )
+        } catch (e: Exception) {
+            Log.e(TAG, "Unable to switch camera", e)
         }
     }
 
@@ -695,7 +869,7 @@ class RemoteCameraService : Service() {
 
         val pendingIntent = PendingIntent.getActivity(
             this,
-            2002,
+            NOTIFICATION_ID,
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or
                 PendingIntent.FLAG_IMMUTABLE
@@ -715,6 +889,26 @@ class RemoteCameraService : Service() {
             .build()
     }
 
+    private fun cancelMonitorJobs() {
+        signalMonitorJob?.cancel()
+        signalMonitorJob = null
+
+        controlMonitorJob?.cancel()
+        controlMonitorJob = null
+    }
+
+    private fun resetSessionState() {
+        lastSignalTimestamp = 0L
+        lastControlTimestamp = 0L
+
+        processedSignals.clear()
+        processedControls.clear()
+
+        isStarting = false
+        isCameraRunning = false
+        isStopping = false
+    }
+
     private fun releaseCameraResources() {
         try {
             cameraCapturer?.stopCapture()
@@ -724,45 +918,67 @@ class RemoteCameraService : Service() {
 
         try {
             cameraCapturer?.dispose()
-        } catch (_: Exception) {}
-
+        } catch (e: Exception) {
+            Log.w(TAG, "Camera dispose warning", e)
+        }
         cameraCapturer = null
-
-        try {
-            videoTrack?.dispose()
-        } catch (_: Exception) {}
-
-        videoTrack = null
-
-        try {
-            videoSource?.dispose()
-        } catch (_: Exception) {}
-
-        videoSource = null
-
-        try {
-            surfaceTextureHelper?.dispose()
-        } catch (_: Exception) {}
-
-        surfaceTextureHelper = null
 
         try {
             peerConnection?.close()
             peerConnection?.dispose()
-        } catch (_: Exception) {}
-
+        } catch (e: Exception) {
+            Log.w(TAG, "Peer connection release warning", e)
+        }
         peerConnection = null
 
         try {
-            factory?.dispose()
-        } catch (_: Exception) {}
+            audioTrack?.setEnabled(false)
+            audioTrack?.dispose()
+        } catch (e: Exception) {
+            Log.w(TAG, "Audio track release warning", e)
+        }
+        audioTrack = null
 
+        try {
+            audioSource?.dispose()
+        } catch (e: Exception) {
+            Log.w(TAG, "Audio source release warning", e)
+        }
+        audioSource = null
+
+        try {
+            videoTrack?.dispose()
+        } catch (e: Exception) {
+            Log.w(TAG, "Video track release warning", e)
+        }
+        videoTrack = null
+
+        try {
+            videoSource?.dispose()
+        } catch (e: Exception) {
+            Log.w(TAG, "Video source release warning", e)
+        }
+        videoSource = null
+
+        try {
+            surfaceTextureHelper?.dispose()
+        } catch (e: Exception) {
+            Log.w(TAG, "Texture helper release warning", e)
+        }
+        surfaceTextureHelper = null
+
+        try {
+            factory?.dispose()
+        } catch (e: Exception) {
+            Log.w(TAG, "Factory release warning", e)
+        }
         factory = null
 
         try {
             eglBase?.release()
-        } catch (_: Exception) {}
-
+        } catch (e: Exception) {
+            Log.w(TAG, "EGL release warning", e)
+        }
         eglBase = null
 
         isCameraRunning = false
@@ -770,30 +986,39 @@ class RemoteCameraService : Service() {
     }
 
     private fun stopCameraService() {
+        if (isStopping) return
+        isStopping = true
+
+        cancelMonitorJobs()
+
         val id = sessionId
 
-        if (id != null) {
-            serviceScope.launch {
-                try {
+        serviceScope.launch {
+            try {
+                if (!id.isNullOrBlank()) {
                     RemoteCameraApi.endSession(
                         applicationContext,
                         id
                     )
-                } catch (e: Exception) {
-                    Log.e(TAG, "Unable to end remote session", e)
                 }
+            } catch (e: Exception) {
+                Log.e(TAG, "Unable to end remote session", e)
+            }
+
+            withContext(Dispatchers.Main) {
+                releaseCameraResources()
+
+                sessionId = null
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
             }
         }
-
-        releaseCameraResources()
-        sessionId = null
-
-        stopForeground(STOP_FOREGROUND_REMOVE)
-        stopSelf()
     }
 
     override fun onDestroy() {
+        cancelMonitorJobs()
         releaseCameraResources()
+        sessionId = null
         serviceScope.cancel()
         super.onDestroy()
     }
