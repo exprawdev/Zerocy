@@ -2,9 +2,14 @@
 package com.exprawdev.zerocy
 
 import android.Manifest
-import android.app.Activity
+import android.app.AppOpsManager
+import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
-import android.os.Build
+import android.os.Process
+import android.provider.Settings
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -15,7 +20,6 @@ import androidx.compose.ui.unit.dp
 @Composable
 fun PermissionAccessPanel() {
     val context = LocalContext.current
-    val activity = context as? Activity
 
     var refresh by remember { mutableIntStateOf(0) }
 
@@ -29,33 +33,16 @@ fun PermissionAccessPanel() {
             PackageManager.PERMISSION_GRANTED
     }
 
-    val mediaPermissions = remember {
-        when {
-            Build.VERSION.SDK_INT >= 34 -> arrayOf(
-                Manifest.permission.READ_MEDIA_IMAGES,
-                Manifest.permission.READ_MEDIA_VIDEO,
-                Manifest.permission.READ_MEDIA_AUDIO,
-                Manifest.permission.READ_MEDIA_VISUAL_USER_SELECTED
-            )
-
-            Build.VERSION.SDK_INT >= 33 -> arrayOf(
-                Manifest.permission.READ_MEDIA_IMAGES,
-                Manifest.permission.READ_MEDIA_VIDEO,
-                Manifest.permission.READ_MEDIA_AUDIO
-            )
-
-            else -> arrayOf(
-                Manifest.permission.READ_EXTERNAL_STORAGE
-            )
-        }
+    val usageAccessGranted = remember(refresh) {
+        isZerocyUsageAccessGranted(context)
     }
 
-    val mediaGranted = remember(refresh) {
-        mediaPermissions.all {
-            context.checkSelfPermission(it) ==
-                PackageManager.PERMISSION_GRANTED
+    val permissionLauncher =
+        rememberLauncherForActivityResult(
+            ActivityResultContracts.RequestMultiplePermissions()
+        ) {
+            refresh++
         }
-    }
 
     Card(
         modifier = Modifier.fillMaxWidth()
@@ -64,26 +51,36 @@ fun PermissionAccessPanel() {
             modifier = Modifier.padding(18.dp)
         ) {
             Text(
-                text = "Additional Permissions",
+                text = "Feature Permissions",
                 style = MaterialTheme.typography.titleLarge
             )
 
+            Spacer(modifier = Modifier.height(14.dp))
+
+            Text("Remote Camera: ${permissionStatus(cameraGranted)}")
+            Text("Sound Around: ${permissionStatus(microphoneGranted)}")
+            Text("Typed Texts access: ${permissionStatus(usageAccessGranted)}")
+
             Spacer(modifier = Modifier.height(12.dp))
 
-            Text("Camera: ${if (cameraGranted) "Granted" else "Not granted"}")
-            Text("Microphone: ${if (microphoneGranted) "Granted" else "Not granted"}")
-            Text("Media Read: ${if (mediaGranted) "Granted" else "Not fully granted"}")
+            Text(
+                text = "Live Screen",
+                style = MaterialTheme.typography.titleMedium
+            )
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Text(
+                text = "Android will request screen-capture consent when a Live Screen session starts. This is separate from media-library permissions."
+            )
+
+            Spacer(modifier = Modifier.height(14.dp))
 
             OutlinedButton(
                 onClick = {
-                    activity?.requestPermissions(
+                    permissionLauncher.launch(
                         arrayOf(
                             Manifest.permission.CAMERA,
                             Manifest.permission.RECORD_AUDIO
-                        ),
-                        501
+                        )
                     )
                 },
                 modifier = Modifier.fillMaxWidth()
@@ -93,14 +90,24 @@ fun PermissionAccessPanel() {
 
             OutlinedButton(
                 onClick = {
-                    activity?.requestPermissions(
-                        mediaPermissions,
-                        502
-                    )
+                    try {
+                        context.startActivity(
+                            Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)
+                        )
+                    } catch (_: Exception) {
+                        context.startActivity(
+                            Intent(
+                                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                android.net.Uri.parse(
+                                    "package:${context.packageName}"
+                                )
+                            )
+                        )
+                    }
                 },
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Text("Request Read Media Access")
+                Text("Open Usage Access Settings")
             }
 
             OutlinedButton(
@@ -111,6 +118,33 @@ fun PermissionAccessPanel() {
             ) {
                 Text("Refresh Permission Status")
             }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Text(
+                text = "No broad photo, video, or audio library access is requested by this panel.",
+                style = MaterialTheme.typography.bodySmall
+            )
         }
     }
+}
+
+private fun permissionStatus(granted: Boolean): String {
+    return if (granted) "Granted" else "Not granted"
+}
+
+private fun isZerocyUsageAccessGranted(
+    context: Context
+): Boolean {
+    val appOps =
+        context.getSystemService(Context.APP_OPS_SERVICE) as AppOpsManager
+
+    @Suppress("DEPRECATION")
+    val mode = appOps.checkOpNoThrow(
+        AppOpsManager.OPSTR_GET_USAGE_STATS,
+        Process.myUid(),
+        context.packageName
+    )
+
+    return mode == AppOpsManager.MODE_ALLOWED
 }
