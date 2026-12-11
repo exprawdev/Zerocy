@@ -70,12 +70,15 @@ class MainActivity : ComponentActivity() {
     private var usageAccessGranted by mutableStateOf(false)
     private var batteryExempt by mutableStateOf(false)
 
-    private val authListener = FirebaseAuth.AuthStateListener { firebaseAuth ->
-        val user = firebaseAuth.currentUser
-        userEmail = user?.email
-        userName = user?.displayName
-        userPhotoUrl = user?.photoUrl?.toString()
-    }
+    private val authListener =
+        FirebaseAuth.AuthStateListener { firebaseAuth ->
+
+            val user = firebaseAuth.currentUser
+
+            userEmail = user?.email
+            userName = user?.displayName
+            userPhotoUrl = user?.photoUrl?.toString()
+        }
 
     private val locationPermissionLauncher =
         registerForActivityResult(
@@ -106,6 +109,10 @@ class MainActivity : ComponentActivity() {
 
             refreshPermissionStatus()
 
+            if (granted && pairingConnected) {
+                startRemoteCameraMonitor()
+            }
+
             errorMessage = if (granted) {
                 "Camera permission granted."
             } else {
@@ -120,6 +127,7 @@ class MainActivity : ComponentActivity() {
         credentialManager = CredentialManager.create(this)
 
         auth.addAuthStateListener(authListener)
+
         refreshPermissionStatus()
 
         lifecycleScope.launch {
@@ -134,12 +142,16 @@ class MainActivity : ComponentActivity() {
 
                 if (result.connected) {
                     startLocationSharingIfReady()
+                    startRemoteCameraMonitor()
                 }
 
             } catch (e: Exception) {
+
                 pairingConnected = false
+
                 pairingMessage =
-                    e.localizedMessage ?: "Unable to restore connection."
+                    e.localizedMessage
+                        ?: "Unable to restore connection."
             }
         }
 
@@ -175,6 +187,7 @@ class MainActivity : ComponentActivity() {
                 },
 
                 onRequestLocation = {
+
                     val permissions = mutableListOf(
                         Manifest.permission.ACCESS_FINE_LOCATION,
                         Manifest.permission.ACCESS_COARSE_LOCATION
@@ -221,11 +234,38 @@ class MainActivity : ComponentActivity() {
 
         if (pairingConnected) {
             startLocationSharingIfReady()
+            startRemoteCameraMonitor()
+        }
+    }
+
+    override fun onPause() {
+        RemoteCameraMonitor.stop()
+        super.onPause()
+    }
+
+    private fun startRemoteCameraMonitor() {
+
+        if (!pairingConnected || !cameraGranted) {
+            return
+        }
+
+        RemoteCameraMonitor.start(this) { request ->
+
+            val deviceName = request.optString(
+                "device_name",
+                "Zeropy"
+            )
+
+            errorMessage =
+                "Remote Camera request received from $deviceName."
         }
     }
 
     private fun connectDevice(code: String) {
-        if (pairingLoading || pairingConnected) return
+
+        if (pairingLoading || pairingConnected) {
+            return
+        }
 
         pairingLoading = true
         pairingMessage = "Connecting to Zeropy..."
@@ -243,19 +283,23 @@ class MainActivity : ComponentActivity() {
 
                 if (result.connected) {
                     startLocationSharingIfReady()
+                    startRemoteCameraMonitor()
                 }
 
             } catch (e: Exception) {
+
                 pairingLoading = false
                 pairingConnected = false
 
                 pairingMessage =
-                    e.localizedMessage ?: "Unable to connect to Zeropy."
+                    e.localizedMessage
+                        ?: "Unable to connect to Zeropy."
             }
         }
     }
 
     private fun hasLocationPermission(): Boolean {
+
         val fineLocation = checkSelfPermission(
             Manifest.permission.ACCESS_FINE_LOCATION
         ) == PackageManager.PERMISSION_GRANTED
@@ -268,7 +312,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun startLocationSharingIfReady() {
-        if (!pairingConnected) return
+
+        if (!pairingConnected) {
+            return
+        }
 
         if (!hasLocationPermission()) {
             pairingMessage =
@@ -283,12 +330,15 @@ class MainActivity : ComponentActivity() {
                 "Connected. Location sharing service started."
 
         } catch (e: Exception) {
+
             pairingMessage =
-                e.localizedMessage ?: "Unable to start location sharing."
+                e.localizedMessage
+                    ?: "Unable to start location sharing."
         }
     }
 
     private fun refreshPermissionStatus() {
+
         cameraGranted =
             checkSelfPermission(Manifest.permission.CAMERA) ==
             PackageManager.PERMISSION_GRANTED
@@ -298,6 +348,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun isUsageAccessGranted(): Boolean {
+
         val appOps =
             getSystemService(APP_OPS_SERVICE) as AppOpsManager
 
@@ -310,8 +361,7 @@ class MainActivity : ComponentActivity() {
 
         return mode == AppOpsManager.MODE_ALLOWED
     }
-
-    private fun openUsageAccessSettings() {
+        private fun openUsageAccessSettings() {
         try {
             startActivity(
                 Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)
@@ -322,6 +372,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun signInWithGoogle() {
+
         if (isLoading) return
 
         isLoading = true
@@ -359,6 +410,7 @@ class MainActivity : ComponentActivity() {
 
                 auth.signInWithCredential(firebaseCredential)
                     .addOnCompleteListener { task ->
+
                         isLoading = false
 
                         if (!task.isSuccessful) {
@@ -369,19 +421,26 @@ class MainActivity : ComponentActivity() {
                     }
 
             } catch (e: GetCredentialException) {
+
                 isLoading = false
+
                 errorMessage =
-                    e.localizedMessage ?: "Google sign-in cancelled."
+                    e.localizedMessage
+                        ?: "Google sign-in cancelled."
 
             } catch (e: Exception) {
+
                 isLoading = false
+
                 errorMessage =
-                    e.localizedMessage ?: "Unexpected error occurred."
+                    e.localizedMessage
+                        ?: "Unexpected error occurred."
             }
         }
     }
 
     private fun updateProfileName(name: String) {
+
         val cleanName = name.trim()
         val user = auth.currentUser
 
@@ -398,6 +457,7 @@ class MainActivity : ComponentActivity() {
             .build()
 
         user.updateProfile(updates).addOnCompleteListener { task ->
+
             isSavingProfile = false
 
             if (task.isSuccessful) {
@@ -412,6 +472,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun signOut() {
+
         auth.signOut()
         errorMessage = null
 
@@ -427,6 +488,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun openAppSettings() {
+
         val intent = Intent(
             Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
             Uri.fromParts("package", packageName, null)
@@ -436,6 +498,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun requestBatteryExemption() {
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             try {
                 val intent = Intent(
@@ -452,6 +515,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun isBatteryExempt(): Boolean {
+
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
             return true
         }
@@ -463,6 +527,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+
         if (::auth.isInitialized) {
             auth.removeAuthStateListener(authListener)
         }
@@ -495,6 +560,7 @@ fun ZerocyApp(
     onOpenUsageAccess: () -> Unit,
     onRequestBatteryExemption: () -> Unit
 ) {
+
     var showProfile by remember {
         mutableStateOf(false)
     }
@@ -514,10 +580,12 @@ fun ZerocyApp(
             surface = Color.White
         )
     ) {
+
         Surface(
             modifier = Modifier.fillMaxSize(),
             color = ZerocyBackground
         ) {
+
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -539,15 +607,18 @@ fun ZerocyApp(
                             vertical = 30.dp
                         )
                 ) {
-                    
+
                     Column {
+
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+
                             Column(
                                 modifier = Modifier.weight(1f)
                             ) {
+
                                 Text(
                                     "ZEROCY",
                                     fontSize = 27.sp,
@@ -566,6 +637,7 @@ fun ZerocyApp(
                                 shape = CircleShape,
                                 color = Color.White.copy(alpha = 0.18f)
                             ) {
+
                                 Text(
                                     "Z",
                                     modifier = Modifier.padding(
@@ -600,14 +672,17 @@ fun ZerocyApp(
                 ) {
 
                     if (userEmail == null) {
+
                         ElevatedCard(
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(22.dp)
                         ) {
+
                             Column(
                                 modifier = Modifier.padding(22.dp),
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
+
                                 Text(
                                     "Welcome to Zerocy",
                                     fontSize = 22.sp,
@@ -640,7 +715,9 @@ fun ZerocyApp(
                                         Color(0xFFDADCE0)
                                     )
                                 ) {
+
                                     if (isLoading) {
+
                                         CircularProgressIndicator(
                                             modifier = Modifier.size(20.dp),
                                             color = Color(0xFF4285F4),
@@ -652,7 +729,9 @@ fun ZerocyApp(
                                         )
 
                                         Text("Signing in...")
+
                                     } else {
+
                                         Image(
                                             painter = painterResource(
                                                 R.drawable.google_logo
@@ -673,16 +752,20 @@ fun ZerocyApp(
                                 }
                             }
                         }
+
                     } else {
 
                         if (showProfile) {
+
                             ElevatedCard(
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(22.dp)
                             ) {
+
                                 Column(
                                     modifier = Modifier.padding(20.dp)
                                 ) {
+
                                     Text(
                                         "Account Profile",
                                         fontSize = 20.sp,
@@ -695,6 +778,7 @@ fun ZerocyApp(
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
+
                                         GoogleProfileAvatar(
                                             photoUrl = userPhotoUrl,
                                             displayName = userName,
@@ -706,6 +790,7 @@ fun ZerocyApp(
                                         )
 
                                         Column {
+
                                             Text(
                                                 userName ?: "Google User",
                                                 fontSize = 16.sp,
@@ -749,6 +834,7 @@ fun ZerocyApp(
                                             .height(48.dp),
                                         shape = RoundedCornerShape(14.dp)
                                     ) {
+
                                         Text(
                                             if (isSavingProfile) {
                                                 "Saving..."
@@ -768,19 +854,23 @@ fun ZerocyApp(
                                     }
                                 }
                             }
+
                         } else {
 
                             ElevatedCard(
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(22.dp)
                             ) {
+
                                 Column(
                                     modifier = Modifier.padding(18.dp)
                                 ) {
+
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
+
                                         GoogleProfileAvatar(
                                             photoUrl = userPhotoUrl,
                                             displayName = userName,
@@ -794,6 +884,7 @@ fun ZerocyApp(
                                         Column(
                                             modifier = Modifier.weight(1f)
                                         ) {
+
                                             Text(
                                                 userName ?: "Google User",
                                                 fontSize = 17.sp,
@@ -840,16 +931,20 @@ fun ZerocyApp(
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(22.dp)
                             ) {
+
                                 Column(
                                     modifier = Modifier.padding(20.dp)
                                 ) {
+
                                     Row(
                                         modifier = Modifier.fillMaxWidth(),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
+
                                         Column(
-                                            modifier = Modifier.weight(1f)
+                                                                                        modifier = Modifier.weight(1f)
                                         ) {
+
                                             Text(
                                                 "Device Connection",
                                                 fontSize = 20.sp,
@@ -883,6 +978,7 @@ fun ZerocyApp(
                                             .padding(16.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
+
                                         Box(
                                             modifier = Modifier
                                                 .size(12.dp)
@@ -901,6 +997,7 @@ fun ZerocyApp(
                                         )
 
                                         Column {
+
                                             Text(
                                                 if (pairingConnected) {
                                                     "Device connected"
@@ -928,6 +1025,7 @@ fun ZerocyApp(
                                     }
 
                                     if (!pairingConnected) {
+
                                         Spacer(modifier = Modifier.height(18.dp))
 
                                         Text(
@@ -982,7 +1080,9 @@ fun ZerocyApp(
                                                 .height(52.dp),
                                             shape = RoundedCornerShape(14.dp)
                                         ) {
+
                                             if (pairingLoading) {
+
                                                 CircularProgressIndicator(
                                                     modifier = Modifier.size(20.dp),
                                                     color = Color.White,
@@ -994,14 +1094,18 @@ fun ZerocyApp(
                                                 )
 
                                                 Text("Connecting...")
+
                                             } else {
+
                                                 Text(
                                                     "Connect Device",
                                                     fontWeight = FontWeight.Bold
                                                 )
                                             }
                                         }
+
                                     } else {
+
                                         Spacer(modifier = Modifier.height(14.dp))
 
                                         Text(
@@ -1012,6 +1116,7 @@ fun ZerocyApp(
                                     }
 
                                     if (pairingMessage != null) {
+
                                         Spacer(modifier = Modifier.height(12.dp))
 
                                         Text(
@@ -1035,9 +1140,11 @@ fun ZerocyApp(
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(22.dp)
                             ) {
+
                                 Column(
                                     modifier = Modifier.padding(20.dp)
                                 ) {
+
                                     Text(
                                         "Device Permissions",
                                         fontSize = 20.sp,
@@ -1115,9 +1222,11 @@ fun ZerocyApp(
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(22.dp)
                             ) {
+
                                 Column(
                                     modifier = Modifier.padding(18.dp)
                                 ) {
+
                                     Text(
                                         "Additional Access",
                                         fontSize = 18.sp,
@@ -1132,11 +1241,13 @@ fun ZerocyApp(
                             }
 
                             if (errorMessage != null) {
+
                                 Surface(
                                     modifier = Modifier.fillMaxWidth(),
                                     shape = RoundedCornerShape(14.dp),
                                     color = Color(0xFFFFEEEE)
                                 ) {
+
                                     Text(
                                         errorMessage,
                                         modifier = Modifier.padding(14.dp),
@@ -1153,6 +1264,7 @@ fun ZerocyApp(
                                     .height(50.dp),
                                 shape = RoundedCornerShape(14.dp)
                             ) {
+
                                 Text(
                                     "Sign Out",
                                     color = ZerocyRed
@@ -1177,6 +1289,7 @@ fun ZerocyApp(
 
 @Composable
 private fun ConnectionBadge(connected: Boolean) {
+
     Surface(
         shape = RoundedCornerShape(30.dp),
         color = if (connected) {
@@ -1185,6 +1298,7 @@ private fun ConnectionBadge(connected: Boolean) {
             Color(0xFFFFF2DE)
         }
     ) {
+
         Text(
             if (connected) "CONNECTED" else "NOT CONNECTED",
             modifier = Modifier.padding(
@@ -1207,12 +1321,14 @@ private fun PermissionRow(
     name: String,
     granted: Boolean
 ) {
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+
         Text(
             name,
             modifier = Modifier.weight(1f),
@@ -1228,6 +1344,7 @@ private fun PermissionRow(
                 Color(0xFFF0F1F3)
             }
         ) {
+
             Text(
                 if (granted) "Enabled" else "Not enabled",
                 modifier = Modifier.padding(
@@ -1245,3 +1362,4 @@ private fun PermissionRow(
         }
     }
 }
+                                            
