@@ -62,6 +62,9 @@ dependencies {
     // Location
     implementation("com.google.android.gms:play-services-location:21.3.0")
 
+    // WorkManager - Background Location
+    implementation("androidx.work:work-runtime-ktx:2.10.0")
+
     // Jetpack Compose
     implementation(platform("androidx.compose:compose-bom:2025.01.00"))
     implementation("androidx.compose.ui:ui")
