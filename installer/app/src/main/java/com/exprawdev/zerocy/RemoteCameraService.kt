@@ -1,4 +1,3 @@
-
 package com.exprawdev.zerocy
 
 import android.Manifest
@@ -36,6 +35,7 @@ import org.webrtc.IceCandidate
 import org.webrtc.MediaConstraints
 import org.webrtc.PeerConnection
 import org.webrtc.PeerConnectionFactory
+import org.webrtc.RtpSender
 import org.webrtc.SdpObserver
 import org.webrtc.SessionDescription
 import org.webrtc.SurfaceTextureHelper
@@ -106,6 +106,7 @@ class RemoteCameraService : Service() {
     private var eglBase: EglBase? = null
     private var factory: PeerConnectionFactory? = null
     private var peerConnection: PeerConnection? = null
+    private var videoSender: RtpSender? = null
 
     private var videoSource: VideoSource? = null
     private var videoTrack: VideoTrack? = null
@@ -419,10 +420,12 @@ class RemoteCameraService : Service() {
         val video = videoTrack
             ?: throw Exception("Camera video track is missing.")
 
-        connection.addTrack(
+        videoSender = connection.addTrack(
             video,
             listOf(STREAM_ID)
         )
+
+        configureVideoSender()
 
         if (hasMicrophonePermission()) {
             createMicrophoneTrack(connection)
@@ -431,6 +434,44 @@ class RemoteCameraService : Service() {
                 TAG,
                 "Microphone permission not granted. Video-only mode."
             )
+        }
+    }
+
+    /**
+     * Sets an upper bitrate and frame-rate limit for the outgoing camera track.
+     *
+     * WebRTC congestion control remains enabled and may lower the actual
+     * bitrate below this ceiling when network capacity is limited.
+     */
+    private fun configureVideoSender() {
+        val sender = videoSender ?: run {
+            Log.w(TAG, "Video sender is not available yet.")
+            return
+        }
+
+        try {
+            val parameters = sender.parameters
+
+            if (parameters.encodings.isEmpty()) {
+                Log.w(TAG, "Video sender has no encoding parameters yet.")
+                return
+            }
+
+            parameters.encodings.forEach { encoding ->
+                encoding.maxBitrateBps = 2_500_000
+                encoding.maxFramerate = 30
+            }
+
+            if (!sender.setParameters(parameters)) {
+                Log.w(TAG, "WebRTC rejected the video sender parameters.")
+            } else {
+                Log.i(
+                    TAG,
+                    "Video sender configured: max 2500 kbps, max 30 FPS; congestion control remains active."
+                )
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Unable to configure video sender parameters.", e)
         }
     }
 
@@ -629,8 +670,7 @@ class RemoteCameraService : Service() {
             MediaConstraints()
         )
     }
-
-    private suspend fun sendSignal(
+       private suspend fun sendSignal(
         messageType: String,
         payload: JSONObject
     ) {
@@ -930,6 +970,7 @@ class RemoteCameraService : Service() {
             Log.w(TAG, "Peer connection release warning", e)
         }
         peerConnection = null
+        videoSender = null
 
         try {
             audioTrack?.setEnabled(false)
@@ -1026,4 +1067,4 @@ class RemoteCameraService : Service() {
     override fun onBind(intent: Intent?): IBinder? {
         return null
     }
-}
+} 
