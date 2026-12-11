@@ -1,12 +1,15 @@
 
 package com.exprawdev.zerocy
 
+import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
+import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
@@ -15,28 +18,37 @@ import androidx.core.app.NotificationCompat
 class RemoteCameraService : Service() {
 
     companion object {
-        const val ACTION_START = "com.exprawdev.zerocy.REMOTE_CAMERA_START"
-        const val ACTION_STOP = "com.exprawdev.zerocy.REMOTE_CAMERA_STOP"
+        const val ACTION_START =
+            "com.exprawdev.zerocy.REMOTE_CAMERA_START"
 
-        private const val CHANNEL_ID = "zerocy_remote_camera"
+        const val ACTION_STOP =
+            "com.exprawdev.zerocy.REMOTE_CAMERA_STOP"
+
+        private const val CHANNEL_ID =
+            "zerocy_remote_camera"
+
         private const val NOTIFICATION_ID = 2002
 
-        fun start(service: android.content.Context) {
-            val intent = Intent(service, RemoteCameraService::class.java)
-                .setAction(ACTION_START)
+        fun start(context: Context) {
+            val intent = Intent(
+                context,
+                RemoteCameraService::class.java
+            ).setAction(ACTION_START)
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                service.startForegroundService(intent)
+                context.startForegroundService(intent)
             } else {
-                service.startService(intent)
+                context.startService(intent)
             }
         }
 
-        fun stop(service: android.content.Context) {
-            val intent = Intent(service, RemoteCameraService::class.java)
-                .setAction(ACTION_STOP)
+        fun stop(context: Context) {
+            val intent = Intent(
+                context,
+                RemoteCameraService::class.java
+            ).setAction(ACTION_STOP)
 
-            service.startService(intent)
+            context.startService(intent)
         }
     }
 
@@ -50,6 +62,7 @@ class RemoteCameraService : Service() {
         flags: Int,
         startId: Int
     ): Int {
+
         when (intent?.action) {
             ACTION_START -> startCameraForeground()
             ACTION_STOP -> stopCameraService()
@@ -60,6 +73,7 @@ class RemoteCameraService : Service() {
     }
 
     private fun startCameraForeground() {
+
         if (!hasCameraPermission()) {
             stopSelf()
             return
@@ -69,19 +83,10 @@ class RemoteCameraService : Service() {
 
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                var serviceType =
-                    ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
-
-                if (hasMicrophonePermission()) {
-                    serviceType =
-                        serviceType or
-                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE
-                }
-
                 startForeground(
                     NOTIFICATION_ID,
                     notification,
-                    serviceType
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA
                 )
             } else {
                 startForeground(
@@ -89,6 +94,7 @@ class RemoteCameraService : Service() {
                     notification
                 )
             }
+
         } catch (_: Exception) {
             stopSelf()
         }
@@ -96,24 +102,21 @@ class RemoteCameraService : Service() {
 
     private fun hasCameraPermission(): Boolean {
         return checkSelfPermission(
-            android.Manifest.permission.CAMERA
-        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
-    }
-
-    private fun hasMicrophonePermission(): Boolean {
-        return checkSelfPermission(
-            android.Manifest.permission.RECORD_AUDIO
-        ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+            Manifest.permission.CAMERA
+        ) == PackageManager.PERMISSION_GRANTED
     }
 
     private fun createNotificationChannel() {
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+
             val channel = NotificationChannel(
                 CHANNEL_ID,
                 "Zerocy Remote Camera",
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = "Shows when Remote Camera service is active."
+                description =
+                    "Shows when Zerocy Remote Camera is active."
             }
 
             val manager =
@@ -124,12 +127,13 @@ class RemoteCameraService : Service() {
     }
 
     private fun createNotification(): Notification {
+
         val openAppIntent = Intent(
             this,
             MainActivity::class.java
         )
 
-        val openAppPendingIntent = PendingIntent.getActivity(
+        val pendingIntent = PendingIntent.getActivity(
             this,
             0,
             openAppIntent,
@@ -137,11 +141,16 @@ class RemoteCameraService : Service() {
                 PendingIntent.FLAG_IMMUTABLE
         )
 
-        return NotificationCompat.Builder(this, CHANNEL_ID)
+        return NotificationCompat.Builder(
+            this,
+            CHANNEL_ID
+        )
             .setSmallIcon(android.R.drawable.ic_menu_camera)
             .setContentTitle("Zerocy Remote Camera")
-            .setContentText("Remote Camera service is active.")
-            .setContentIntent(openAppPendingIntent)
+            .setContentText(
+                "Remote Camera service is active."
+            )
+            .setContentIntent(pendingIntent)
             .setOngoing(true)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .build()
