@@ -67,7 +67,6 @@ class MainActivity : ComponentActivity() {
     private var pairingMessage by mutableStateOf<String?>(null)
 
     private var cameraGranted by mutableStateOf(false)
-    private var microphoneGranted by mutableStateOf(false)
     private var usageAccessGranted by mutableStateOf(false)
     private var batteryExempt by mutableStateOf(false)
 
@@ -100,24 +99,17 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-    private val cameraMicrophoneLauncher =
+    private val cameraPermissionLauncher =
         registerForActivityResult(
-            ActivityResultContracts.RequestMultiplePermissions()
-        ) {
+            ActivityResultContracts.RequestPermission()
+        ) { granted ->
+
             refreshPermissionStatus()
 
-            errorMessage = when {
-                cameraGranted && microphoneGranted ->
-                    "Camera and microphone permissions granted."
-
-                cameraGranted ->
-                    "Camera granted. Microphone is not enabled."
-
-                microphoneGranted ->
-                    "Microphone granted. Camera is not enabled."
-
-                else ->
-                    "Camera and microphone permissions were not granted."
+            errorMessage = if (granted) {
+                "Camera permission granted."
+            } else {
+                "Camera permission was not granted."
             }
         }
 
@@ -160,7 +152,6 @@ class MainActivity : ComponentActivity() {
                 isLoading = isLoading,
                 isSavingProfile = isSavingProfile,
                 cameraGranted = cameraGranted,
-                microphoneGranted = microphoneGranted,
                 usageAccessGranted = usageAccessGranted,
                 batteryExempt = batteryExempt,
                 pairingConnected = pairingConnected,
@@ -200,12 +191,9 @@ class MainActivity : ComponentActivity() {
                     )
                 },
 
-                onRequestCameraMicrophone = {
-                    cameraMicrophoneLauncher.launch(
-                        arrayOf(
-                            Manifest.permission.CAMERA,
-                            Manifest.permission.RECORD_AUDIO
-                        )
+                onRequestCamera = {
+                    cameraPermissionLauncher.launch(
+                        Manifest.permission.CAMERA
                     )
                 },
 
@@ -303,10 +291,6 @@ class MainActivity : ComponentActivity() {
     private fun refreshPermissionStatus() {
         cameraGranted =
             checkSelfPermission(Manifest.permission.CAMERA) ==
-            PackageManager.PERMISSION_GRANTED
-
-        microphoneGranted =
-            checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
             PackageManager.PERMISSION_GRANTED
 
         usageAccessGranted = isUsageAccessGranted()
@@ -496,7 +480,6 @@ fun ZerocyApp(
     isLoading: Boolean,
     isSavingProfile: Boolean,
     cameraGranted: Boolean,
-    microphoneGranted: Boolean,
     usageAccessGranted: Boolean,
     batteryExempt: Boolean,
     pairingConnected: Boolean,
@@ -507,7 +490,7 @@ fun ZerocyApp(
     onSaveProfile: (String) -> Unit,
     onPairDevice: (String) -> Unit,
     onRequestLocation: () -> Unit,
-    onRequestCameraMicrophone: () -> Unit,
+    onRequestCamera: () -> Unit,
     onOpenBackgroundSettings: () -> Unit,
     onOpenUsageAccess: () -> Unit,
     onRequestBatteryExemption: () -> Unit
@@ -556,6 +539,7 @@ fun ZerocyApp(
                             vertical = 30.dp
                         )
                 ) {
+                    
                     Column {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -1070,20 +1054,19 @@ fun ZerocyApp(
                                     Spacer(modifier = Modifier.height(16.dp))
 
                                     PermissionRow("Camera", cameraGranted)
-                                    PermissionRow("Microphone", microphoneGranted)
                                     PermissionRow("Usage Access", usageAccessGranted)
                                     PermissionRow("Battery Optimization", batteryExempt)
 
                                     Spacer(modifier = Modifier.height(14.dp))
 
                                     OutlinedButton(
-                                        onClick = onRequestCameraMicrophone,
+                                        onClick = onRequestCamera,
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .height(48.dp),
                                         shape = RoundedCornerShape(13.dp)
                                     ) {
-                                        Text("Request Camera & Microphone")
+                                        Text("Request Camera Permission")
                                     }
 
                                     OutlinedButton(
