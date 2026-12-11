@@ -19,6 +19,7 @@ import com.google.android.gms.location.CurrentLocationRequest
 import com.google.android.gms.location.LocationServices
 import com.google.android.gms.location.Priority
 import com.google.android.gms.tasks.CancellationTokenSource
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.suspendCancellableCoroutine
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
@@ -86,6 +87,8 @@ class BackgroundLocationWorker(
 
             if (sent) Result.success() else Result.retry()
 
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: SecurityException) {
             Result.failure()
         } catch (_: Exception) {
@@ -123,7 +126,7 @@ class BackgroundLocationWorker(
 
         val request = CurrentLocationRequest.Builder()
             .setPriority(Priority.PRIORITY_BALANCED_POWER_ACCURACY)
-            .setMaxUpdateAgeMillis(60_000L)
+            .setMaxUpdateAgeMillis(15_000L)
             .build()
 
         val cancellation = CancellationTokenSource()
