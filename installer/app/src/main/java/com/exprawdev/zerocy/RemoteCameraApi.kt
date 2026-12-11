@@ -157,7 +157,34 @@ object RemoteCameraApi {
         )
     }
 
-    private suspend fun authorizedRequest(
+    // Register Firebase Cloud Messaging token.
+    // Called from a background thread by RemoteCameraMessagingService.
+    fun registerFcmToken(
+        context: Context,
+        token: String
+    ): JSONObject {
+
+        require(token.isNotBlank()) {
+            "Firebase FCM token is empty."
+        }
+
+        require(token.length <= 4096) {
+            "Firebase FCM token is too long."
+        }
+
+        val body = JSONObject().apply {
+            put("fcm_token", token)
+        }
+
+        return authorizedRequest(
+            context,
+            "POST",
+            "/api/child/fcm-token",
+            body
+        )
+    }
+
+    private fun authorizedRequest(
         context: Context,
         method: String,
         path: String,
