@@ -1,4 +1,3 @@
-
 package com.exprawdev.zerocy
 
 import android.Manifest
@@ -72,6 +71,10 @@ class MainActivity : ComponentActivity() {
     private var usageAccessGranted by mutableStateOf(false)
     private var batteryExempt by mutableStateOf(false)
 
+    // Remote Camera session handling.
+    private var pendingRemoteCameraSessionId: String? = null
+    private var activeRemoteCameraSessionId: String? = null
+
     private val authListener =
         FirebaseAuth.AuthStateListener { firebaseAuth ->
 
@@ -112,7 +115,13 @@ class MainActivity : ComponentActivity() {
             refreshPermissionStatus()
 
             if (granted && pairingConnected) {
-                startRemoteCameraMonitor()
+                val pendingSession = pendingRemoteCameraSessionId
+
+                if (!pendingSession.isNullOrBlank()) {
+                    startRemoteCameraSession(pendingSession)
+                } else {
+                    startRemoteCameraMonitor()
+                }
             }
 
             errorMessage = if (granted) {
@@ -124,6 +133,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        captureRemoteCameraIntent(intent)
 
         auth = FirebaseAuth.getInstance()
         credentialManager = CredentialManager.create(this)
@@ -145,7 +156,15 @@ class MainActivity : ComponentActivity() {
                 if (result.connected) {
                     registerFcmToken()
                     startLocationSharingIfReady()
-                    startRemoteCameraMonitor()
+
+                    val pendingSession =
+                        pendingRemoteCameraSessionId
+
+                    if (!pendingSession.isNullOrBlank()) {
+                        startRemoteCameraSession(pendingSession)
+                    } else {
+                        startRemoteCameraMonitor()
+                    }
                 }
 
             } catch (e: Exception) {
@@ -228,6 +247,45 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+
+        setIntent(intent)
+        captureRemoteCameraIntent(intent)
+
+        val pendingSession = pendingRemoteCameraSessionId
+
+        if (pairingConnected && !pendingSession.isNullOrBlank()) {
+            startRemoteCameraSession(pendingSession)
+        }
+    }
+
+    private fun captureRemoteCameraIntent(sourceIntent: Intent?) {
+
+        if (sourceIntent == null) return
+
+        val isRemoteCameraRequest =
+            sourceIntent.getBooleanExtra(
+                "remote_camera_request",
+                false
+            )
+
+        if (!isRemoteCameraRequest) return
+
+        val sessionId = sourceIntent.getStringExtra(
+            "remote_camera_session_id"
+        )?.trim()
+
+        if (!sessionId.isNullOrBlank()) {
+            pendingRemoteCameraSessionId = sessionId
+        } else {
+            errorMessage = "Invalid Remote Camera session."
+        }
+
+        sourceIntent.removeExtra("remote_camera_request")
+        sourceIntent.removeExtra("remote_camera_session_id")
+    }
+
     override fun onResume() {
         super.onResume()
 
@@ -238,7 +296,14 @@ class MainActivity : ComponentActivity() {
         if (pairingConnected) {
             registerFcmToken()
             startLocationSharingIfReady()
-            startRemoteCameraMonitor()
+
+            val pendingSession = pendingRemoteCameraSessionId
+
+            if (!pendingSession.isNullOrBlank()) {
+                startRemoteCameraSession(pendingSession)
+            } else {
+                startRemoteCameraMonitor()
+            }
         }
     }
 
@@ -255,14 +320,51 @@ class MainActivity : ComponentActivity() {
 
         RemoteCameraMonitor.start(this) { request ->
 
-            val deviceName = request.optString(
-                "device_name",
-                "Zeropy"
-            )
+            val sessionId = request.optString("id").trim()
 
-            errorMessage =
-                "Remote Camera request received from $deviceName."
+            if (sessionId.isBlank()) {
+                errorMessage = "Invalid Remote Camera session."
+                return@start
+            }
+
+            startRemoteCameraSession(sessionId)
         }
+    }
+
+    private fun startRemoteCameraSession(sessionId: String) {
+
+        val cleanSessionId = sessionId.trim()
+
+        if (cleanSessionId.isBlank()) {
+            errorMessage = "Invalid Remote Camera session."
+            return
+        }
+
+        if (!pairingConnected) {
+            pendingRemoteCameraSessionId = cleanSessionId
+            errorMessage = "Connect this device to Zeropy first."
+            return
+        }
+
+        if (!cameraGranted) {
+            pendingRemoteCameraSessionId = cleanSessionId
+            errorMessage = "Camera permission is required."
+            return
+        }
+
+        if (activeRemoteCameraSessionId == cleanSessionId) {
+            return
+        }
+
+        pendingRemoteCameraSessionId = null
+        activeRemoteCameraSessionId = cleanSessionId
+
+        errorMessage = "Starting Remote Camera..."
+
+        RemoteCameraService.start(
+            this,
+            cleanSessionId
+        )
     }
 
     private fun registerFcmToken() {
@@ -330,7 +432,15 @@ class MainActivity : ComponentActivity() {
                 if (result.connected) {
                     registerFcmToken()
                     startLocationSharingIfReady()
-                    startRemoteCameraMonitor()
+
+                    val pendingSession =
+                        pendingRemoteCameraSessionId
+
+                    if (!pendingSession.isNullOrBlank()) {
+                        startRemoteCameraSession(pendingSession)
+                    } else {
+                        startRemoteCameraMonitor()
+                    }
                 }
 
             } catch (e: Exception) {
@@ -498,7 +608,7 @@ class MainActivity : ComponentActivity() {
         }
 
         isSavingProfile = true
-        errorMessage = null
+                errorMessage = null
 
         val updates = UserProfileChangeRequest.Builder()
             .setDisplayName(cleanName)
@@ -546,7 +656,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun requestBatteryExemption() {
-           if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
             try {
                 val intent = Intent(
                     Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
@@ -1043,8 +1153,8 @@ fun ZerocyApp(
                                             modifier = Modifier.width(10.dp)
                                         )
 
-                                        Column {     
-                                                                                        Text(
+                                        Column {
+                                            Text(
                                                 if (pairingConnected) {
                                                     "Device connected"
                                                 } else {
@@ -1181,8 +1291,7 @@ fun ZerocyApp(
                             LocationSharingCard(
                                 pairingConnected = pairingConnected
                             )
-
-                            ElevatedCard(
+                                                        ElevatedCard(
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(22.dp)
                             ) {
@@ -1408,3 +1517,5 @@ private fun PermissionRow(
         }
     }
 }
+                            
+        
