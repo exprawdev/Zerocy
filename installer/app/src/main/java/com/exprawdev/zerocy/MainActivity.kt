@@ -12,6 +12,7 @@ import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.credentials.CredentialManager
 import androidx.credentials.GetCredentialRequest
@@ -55,6 +56,7 @@ class MainActivity : ComponentActivity() {
 
     private lateinit var auth: FirebaseAuth
     private lateinit var credentialManager: CredentialManager
+    private lateinit var activityLocationTracker: ActivityLocationTracker
 
     private var userEmail by mutableStateOf<String?>(null)
     private var userName by mutableStateOf<String?>(null)
@@ -138,6 +140,13 @@ class MainActivity : ComponentActivity() {
 
         auth = FirebaseAuth.getInstance()
         credentialManager = CredentialManager.create(this)
+        activityLocationTracker = ActivityLocationTracker(this)
+
+        // Hentikan service lokasi lama agar tidak berjalan bersamaan
+        // dengan ActivityLocationTracker dan WorkManager.
+        stopService(
+            Intent(this, LocationSharingService::class.java)
+        )
 
         auth.addAuthStateListener(authListener)
 
@@ -165,11 +174,16 @@ class MainActivity : ComponentActivity() {
                     } else {
                         startRemoteCameraMonitor()
                     }
+                } else {
+                    activityLocationTracker.stop()
+                    BackgroundLocationWorker.cancel(this@MainActivity)
                 }
 
             } catch (e: Exception) {
 
                 pairingConnected = false
+                activityLocationTracker.stop()
+                BackgroundLocationWorker.cancel(this@MainActivity)
 
                 pairingMessage =
                     e.localizedMessage
@@ -209,18 +223,12 @@ class MainActivity : ComponentActivity() {
                 },
 
                 onRequestLocation = {
-
                     val permissions = mutableListOf(
                         Manifest.permission.ACCESS_FINE_LOCATION,
                         Manifest.permission.ACCESS_COARSE_LOCATION
                     )
 
-                    if (Build.VERSION.SDK_INT >= 33) {
-                        permissions.add(
-                            Manifest.permission.POST_NOTIFICATIONS
-                        )
-                    }
-
+                    // POST_NOTIFICATIONS tidak diminta untuk pelacakan lokasi.
                     locationPermissionLauncher.launch(
                         permissions.toTypedArray()
                     )
@@ -308,6 +316,16 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onPause() {
+        if (::activityLocationTracker.isInitialized) {
+            activityLocationTracker.stop()
+        }
+
+        if (pairingConnected && hasBackgroundLocationPermission()) {
+            BackgroundLocationWorker.schedule(this)
+        } else {
+            BackgroundLocationWorker.cancel(this)
+        }
+
         RemoteCameraMonitor.stop()
         super.onPause()
     }
@@ -441,12 +459,17 @@ class MainActivity : ComponentActivity() {
                     } else {
                         startRemoteCameraMonitor()
                     }
+                } else {
+                    activityLocationTracker.stop()
+                    BackgroundLocationWorker.cancel(this@MainActivity)
                 }
 
             } catch (e: Exception) {
 
                 pairingLoading = false
                 pairingConnected = false
+                activityLocationTracker.stop()
+                BackgroundLocationWorker.cancel(this@MainActivity)
 
                 pairingMessage =
                     e.localizedMessage
@@ -468,29 +491,52 @@ class MainActivity : ComponentActivity() {
         return fineLocation || coarseLocation
     }
 
+    private fun hasBackgroundLocationPermission(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+            return hasLocationPermission()
+        }
+
+        return checkSelfPermission(
+            Manifest.permission.ACCESS_BACKGROUND_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+    }
+
     private fun startLocationSharingIfReady() {
 
         if (!pairingConnected) {
+            activityLocationTracker.stop()
+            BackgroundLocationWorker.cancel(this)
             return
         }
 
         if (!hasLocationPermission()) {
+            activityLocationTracker.stop()
+            BackgroundLocationWorker.cancel(this)
             pairingMessage =
                 "Connected. Please grant location permission."
             return
         }
 
-        try {
-            LocationSharingService.start(this)
+        if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+            // Saat aplikasi terlihat, target pembaruan lokasi 5 detik.
+            BackgroundLocationWorker.cancel(this)
+            activityLocationTracker.start()
 
             pairingMessage =
-                "Connected. Location sharing service started."
+                "Connected. Location updates are active."
+        } else {
+            // Saat aplikasi tidak terlihat, gunakan WorkManager.
+            activityLocationTracker.stop()
 
-        } catch (e: Exception) {
-
-            pairingMessage =
-                e.localizedMessage
-                    ?: "Unable to start location sharing."
+            if (hasBackgroundLocationPermission()) {
+                BackgroundLocationWorker.schedule(this)
+                pairingMessage =
+                    "Connected. Background location updates are scheduled."
+            } else {
+                BackgroundLocationWorker.cancel(this)
+                pairingMessage =
+                    "Connected. Allow background location in app settings."
+            }
         }
     }
 
@@ -518,8 +564,7 @@ class MainActivity : ComponentActivity() {
 
         return mode == AppOpsManager.MODE_ALLOWED
     }
-
-    private fun openUsageAccessSettings() {
+        private fun openUsageAccessSettings() {
         try {
             startActivity(
                 Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)
@@ -608,7 +653,7 @@ class MainActivity : ComponentActivity() {
         }
 
         isSavingProfile = true
-                errorMessage = null
+        errorMessage = null
 
         val updates = UserProfileChangeRequest.Builder()
             .setDisplayName(cleanName)
@@ -687,6 +732,10 @@ class MainActivity : ComponentActivity() {
 
         if (::auth.isInitialized) {
             auth.removeAuthStateListener(authListener)
+        }
+
+        if (::activityLocationTracker.isInitialized) {
+            activityLocationTracker.release()
         }
 
         super.onDestroy()
@@ -1135,8 +1184,7 @@ fun ZerocyApp(
                                             .padding(16.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-
-                                        Box(
+                                                                                Box(
                                             modifier = Modifier
                                                 .size(12.dp)
                                                 .background(
@@ -1291,7 +1339,8 @@ fun ZerocyApp(
                             LocationSharingCard(
                                 pairingConnected = pairingConnected
                             )
-                                                        ElevatedCard(
+
+                            ElevatedCard(
                                 modifier = Modifier.fillMaxWidth(),
                                 shape = RoundedCornerShape(22.dp)
                             ) {
@@ -1517,5 +1566,3 @@ private fun PermissionRow(
         }
     }
 }
-                            
-        
