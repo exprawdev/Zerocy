@@ -19,16 +19,21 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicBoolean
 
 class ActivityLocationTracker(
-    private val context: Context
+    context: Context
 ) {
 
+    private val appContext = context.applicationContext
+
     private val fusedClient: FusedLocationProviderClient =
-        LocationServices.getFusedLocationProviderClient(context)
+        LocationServices.getFusedLocationProviderClient(appContext)
 
     private val scope =
         CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    private val telemetryInFlight = AtomicBoolean(false)
 
     private var callback: LocationCallback? = null
     private var running = false
@@ -68,8 +73,8 @@ class ActivityLocationTracker(
     }
 
     fun stop() {
-        callback?.let {
-            fusedClient.removeLocationUpdates(it)
+        callback?.let { activeCallback ->
+            fusedClient.removeLocationUpdates(activeCallback)
         }
 
         callback = null
@@ -78,12 +83,12 @@ class ActivityLocationTracker(
 
     private fun hasLocationPermission(): Boolean {
         val fine = ContextCompat.checkSelfPermission(
-            context,
+            appContext,
             Manifest.permission.ACCESS_FINE_LOCATION
         ) == PackageManager.PERMISSION_GRANTED
 
         val coarse = ContextCompat.checkSelfPermission(
-            context,
+            appContext,
             Manifest.permission.ACCESS_COARSE_LOCATION
         ) == PackageManager.PERMISSION_GRANTED
 
@@ -91,22 +96,31 @@ class ActivityLocationTracker(
     }
 
     private fun sendTelemetry(location: Location) {
-        val batteryManager =
-            context.getSystemService(Context.BATTERY_SERVICE)
-                as BatteryManager
-
-        val battery = batteryManager.getIntProperty(
-            BatteryManager.BATTERY_PROPERTY_CAPACITY
-        ).coerceIn(0, 100)
+        if (!telemetryInFlight.compareAndSet(false, true)) {
+            return
+        }
 
         scope.launch {
-            PairingApi.sendTelemetry(
-                context = context,
-                batteryLevel = battery,
-                latitude = location.latitude,
-                longitude = location.longitude,
-                accuracy = location.accuracy
-            )
+            try {
+                val batteryManager =
+                    appContext.getSystemService(
+                        Context.BATTERY_SERVICE
+                    ) as BatteryManager
+
+                val battery = batteryManager.getIntProperty(
+                    BatteryManager.BATTERY_PROPERTY_CAPACITY
+                ).coerceIn(0, 100)
+
+                PairingApi.sendTelemetry(
+                    context = appContext,
+                    batteryLevel = battery,
+                    latitude = location.latitude,
+                    longitude = location.longitude,
+                    accuracy = location.accuracy
+                )
+            } finally {
+                telemetryInFlight.set(false)
+            }
         }
     }
 
