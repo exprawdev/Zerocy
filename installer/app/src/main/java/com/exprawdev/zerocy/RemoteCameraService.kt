@@ -1,3 +1,4 @@
+
 package com.exprawdev.zerocy
 
 import android.Manifest
@@ -107,6 +108,10 @@ class RemoteCameraService : Service() {
     private var factory: PeerConnectionFactory? = null
     private var peerConnection: PeerConnection? = null
     private var videoSender: RtpSender? = null
+
+    private var captureWidth = 1280
+    private var captureHeight = 720
+    private var captureFps = 30
 
     private var videoSource: VideoSource? = null
     private var videoTrack: VideoTrack? = null
@@ -344,7 +349,7 @@ class RemoteCameraService : Service() {
         val captureProfiles = listOf(
             Triple(1920, 1080, 30),
             Triple(1280, 720, 30),
-            Triple(1280, 720, 24)
+            Triple(854, 480, 30)
         )
 
         var captureStarted = false
@@ -357,11 +362,15 @@ class RemoteCameraService : Service() {
                     profile.third
                 )
 
+                captureWidth = profile.first
+                captureHeight = profile.second
+                captureFps = profile.third
+
                 captureStarted = true
 
                 Log.i(
                     TAG,
-                    "Camera capture: ${profile.first}x${profile.second} @ ${profile.third} FPS"
+                    "Camera capture: ${captureWidth}x${captureHeight} @ ${captureFps} FPS"
                 )
 
                 break
@@ -453,25 +462,35 @@ class RemoteCameraService : Service() {
             val parameters = sender.parameters
 
             if (parameters.encodings.isEmpty()) {
-                Log.w(TAG, "Video sender has no encoding parameters yet.")
+                Log.w(TAG, "Video sender has no encoding parameters.")
                 return
             }
 
-            parameters.encodings.forEach { encoding ->
-                encoding.maxBitrateBps = 2_500_000
-                encoding.maxFramerate = 30
+            val maxBitrate = when {
+                captureWidth >= 1920 -> 4_500_000
+                captureWidth >= 1280 -> 2_500_000
+                else -> 1_200_000
             }
 
-            if (!sender.setParameters(parameters)) {
-                Log.w(TAG, "WebRTC rejected the video sender parameters.")
-            } else {
+            parameters.encodings.forEach { encoding ->
+                encoding.maxBitrateBps = maxBitrate
+                encoding.maxFramerate = captureFps
+            }
+
+            val applied = sender.setParameters(parameters)
+
+            if (applied) {
                 Log.i(
                     TAG,
-                    "Video sender configured: max 2500 kbps, max 30 FPS; congestion control remains active."
+                    "Video quality configured: ${captureWidth}x${captureHeight}, " +
+                        "${captureFps} FPS, max bitrate=${maxBitrate / 1000} kbps"
                 )
+            } else {
+                Log.e(TAG, "WebRTC rejected video quality parameters.")
             }
+
         } catch (e: Exception) {
-            Log.e(TAG, "Unable to configure video sender parameters.", e)
+            Log.e(TAG, "Unable to configure video quality.", e)
         }
     }
 
@@ -670,7 +689,8 @@ class RemoteCameraService : Service() {
             MediaConstraints()
         )
     }
-       private suspend fun sendSignal(
+
+    private suspend fun sendSignal(
         messageType: String,
         payload: JSONObject
     ) {
@@ -1067,4 +1087,4 @@ class RemoteCameraService : Service() {
     override fun onBind(intent: Intent?): IBinder? {
         return null
     }
-} 
+}
