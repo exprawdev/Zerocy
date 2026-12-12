@@ -6,6 +6,7 @@ import android.os.Build
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.Base64
+import android.util.Log
 import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -23,7 +24,11 @@ import kotlin.coroutines.resumeWithException
 
 object PairingApi {
 
-    const val BASE_URL = "https://zeropy-api.exprawdev.workers.dev"
+    const val BASE_URL =
+        "https://zeropy-api.exprawdev.workers.dev"
+
+    private const val TAG = "ZerocyApi"
+    private const val TELEMETRY_TAG = "ZerocyTelemetry"
 
     private const val PREFS = "zerocy_secure_pairing"
     private const val DEVICE_TOKEN = "device_token"
@@ -40,9 +45,11 @@ object PairingApi {
         val user = FirebaseAuth.getInstance().currentUser
             ?: throw Exception("Please sign in with Google first.")
 
-        val result = suspendCancellableCoroutine { continuation ->
+        return suspendCancellableCoroutine { continuation ->
             user.getIdToken(true).addOnCompleteListener { task ->
-                if (!continuation.isActive) return@addOnCompleteListener
+                if (!continuation.isActive) {
+                    return@addOnCompleteListener
+                }
 
                 if (task.isSuccessful) {
                     val token = task.result?.token
@@ -62,8 +69,6 @@ object PairingApi {
                 }
             }
         }
-
-        return result
     }
 
     suspend fun pair(
@@ -86,12 +91,13 @@ object PairingApi {
             val oldDeviceToken =
                 readToken(context, DEVICE_TOKEN)
 
-            val body = JSONObject()
-            body.put("pairing_code", pairingCode)
-            body.put("device_name", deviceName)
+            val body = JSONObject().apply {
+                put("pairing_code", pairingCode)
+                put("device_name", deviceName)
 
-            if (!oldDeviceToken.isNullOrBlank()) {
-                body.put("device_token", oldDeviceToken)
+                if (!oldDeviceToken.isNullOrBlank()) {
+                    put("device_token", oldDeviceToken)
+                }
             }
 
             val response = request(
@@ -144,7 +150,10 @@ object PairingApi {
             saveToken(context, SESSION_TOKEN, sessionToken)
 
             val reused =
-                response.json.optBoolean("reused_existing_account", false)
+                response.json.optBoolean(
+                    "reused_existing_account",
+                    false
+                )
 
             PairingResult(
                 true,
@@ -157,6 +166,8 @@ object PairingApi {
             )
 
         } catch (e: Exception) {
+            Log.e(TAG, "Pairing request failed", e)
+
             PairingResult(
                 false,
                 e.localizedMessage
@@ -186,8 +197,9 @@ object PairingApi {
             }
 
             if (sessionToken.isNullOrBlank()) {
-                val body = JSONObject()
-                body.put("device_token", deviceToken)
+                val body = JSONObject().apply {
+                    put("device_token", deviceToken)
+                }
 
                 val authResponse = request(
                     method = "POST",
@@ -249,6 +261,8 @@ object PairingApi {
             )
 
         } catch (e: Exception) {
+            Log.e(TAG, "Connection restoration failed", e)
+
             PairingResult(
                 false,
                 e.localizedMessage
@@ -266,6 +280,10 @@ object PairingApi {
     ): Boolean = withContext(Dispatchers.IO) {
         try {
             if (batteryLevel !in 0..100) {
+                Log.e(
+                    TELEMETRY_TAG,
+                    "Invalid battery level: $batteryLevel"
+                )
                 return@withContext false
             }
 
@@ -277,16 +295,34 @@ object PairingApi {
                 !accuracy.isFinite() ||
                 accuracy < 0f
             ) {
+                Log.e(
+                    TELEMETRY_TAG,
+                    "Invalid GPS data: lat=$latitude lon=$longitude accuracy=$accuracy"
+                )
                 return@withContext false
             }
+
+            Log.i(
+                TELEMETRY_TAG,
+                "Preparing telemetry: lat=$latitude lon=$longitude accuracy=$accuracy battery=$batteryLevel"
+            )
 
             var sessionToken =
                 readToken(context, SESSION_TOKEN)
 
             if (sessionToken.isNullOrBlank()) {
+                Log.w(
+                    TELEMETRY_TAG,
+                    "Session token missing. Restoring connection."
+                )
+
                 val restored = restoreConnection(context)
 
                 if (!restored.success) {
+                    Log.e(
+                        TELEMETRY_TAG,
+                        "Session restoration failed: ${restored.message}"
+                    )
                     return@withContext false
                 }
 
@@ -295,14 +331,19 @@ object PairingApi {
             }
 
             if (sessionToken.isNullOrBlank()) {
+                Log.e(
+                    TELEMETRY_TAG,
+                    "Session token unavailable after restoration."
+                )
                 return@withContext false
             }
 
-            val body = JSONObject()
-            body.put("battery_level", batteryLevel)
-            body.put("latitude", latitude)
-            body.put("longitude", longitude)
-            body.put("location_accuracy", accuracy.toDouble())
+            val body = JSONObject().apply {
+                put("battery_level", batteryLevel)
+                put("latitude", latitude)
+                put("longitude", longitude)
+                put("location_accuracy", accuracy.toDouble())
+            }
 
             var result = request(
                 method = "POST",
@@ -311,7 +352,17 @@ object PairingApi {
                 bearerToken = sessionToken
             )
 
+            Log.i(
+                TELEMETRY_TAG,
+                "Telemetry response HTTP ${result.code}: ${result.json}"
+            )
+
             if (result.code == 401) {
+                Log.w(
+                    TELEMETRY_TAG,
+                    "Session expired. Attempting session restoration."
+                )
+
                 context.getSharedPreferences(
                     PREFS,
                     Context.MODE_PRIVATE
@@ -322,6 +373,10 @@ object PairingApi {
                 val restored = restoreConnection(context)
 
                 if (!restored.success) {
+                    Log.e(
+                        TELEMETRY_TAG,
+                        "Session restoration after HTTP 401 failed: ${restored.message}"
+                    )
                     return@withContext false
                 }
 
@@ -329,6 +384,10 @@ object PairingApi {
                     readToken(context, SESSION_TOKEN)
 
                 if (sessionToken.isNullOrBlank()) {
+                    Log.e(
+                        TELEMETRY_TAG,
+                        "Restored session token is empty."
+                    )
                     return@withContext false
                 }
 
@@ -338,11 +397,35 @@ object PairingApi {
                     body = body,
                     bearerToken = sessionToken
                 )
+
+                Log.i(
+                    TELEMETRY_TAG,
+                    "Telemetry retry HTTP ${result.code}: ${result.json}"
+                )
             }
 
-            result.code in 200..299
+            val success = result.code in 200..299
 
-        } catch (_: Exception) {
+            if (success) {
+                Log.i(
+                    TELEMETRY_TAG,
+                    "GPS telemetry successfully accepted by server."
+                )
+            } else {
+                Log.e(
+                    TELEMETRY_TAG,
+                    "GPS telemetry rejected: HTTP ${result.code}, response=${result.json}"
+                )
+            }
+
+            success
+
+        } catch (e: Exception) {
+            Log.e(
+                TELEMETRY_TAG,
+                "Telemetry exception: ${e.message}",
+                e
+            )
             false
         }
     }
@@ -423,10 +506,33 @@ object PairingApi {
             val json = try {
                 JSONObject(responseText)
             } catch (_: Exception) {
-                JSONObject()
+                JSONObject().put(
+                    "raw_response",
+                    responseText
+                )
+            }
+
+            Log.d(
+                TAG,
+                "$method $path -> HTTP $status"
+            )
+
+            if (status !in 200..299) {
+                Log.e(
+                    TAG,
+                    "Server rejected $path: HTTP $status, response=$json"
+                )
             }
 
             return ApiResponse(status, json)
+
+        } catch (e: Exception) {
+            Log.e(
+                TAG,
+                "HTTP request failed: $method $path",
+                e
+            )
+            throw e
 
         } finally {
             connection.disconnect()
@@ -460,7 +566,8 @@ object PairingApi {
 
         return try {
             decrypt(encrypted)
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Log.e(TAG, "Unable to decrypt stored token: $name", e)
             clearTokens(context)
             null
         }
@@ -523,6 +630,10 @@ object PairingApi {
     private fun decrypt(value: String): String {
         val combined =
             Base64.decode(value, Base64.NO_WRAP)
+
+        require(combined.size > 12) {
+            "Encrypted token data is invalid."
+        }
 
         val iv = combined.copyOfRange(0, 12)
         val encrypted =
