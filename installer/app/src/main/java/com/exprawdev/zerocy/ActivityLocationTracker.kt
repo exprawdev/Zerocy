@@ -7,6 +7,7 @@ import android.content.pm.PackageManager
 import android.location.Location
 import android.os.BatteryManager
 import android.os.Looper
+import android.util.Log
 import androidx.core.content.ContextCompat
 import com.google.android.gms.location.FusedLocationProviderClient
 import com.google.android.gms.location.LocationCallback
@@ -21,9 +22,11 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import java.util.concurrent.atomic.AtomicBoolean
 
-class ActivityLocationTracker(
-    context: Context
-) {
+class ActivityLocationTracker(context: Context) {
+
+    companion object {
+        private const val TAG = "ZerocyLocation"
+    }
 
     private val appContext = context.applicationContext
 
@@ -36,22 +39,41 @@ class ActivityLocationTracker(
     private val telemetryInFlight = AtomicBoolean(false)
 
     private var callback: LocationCallback? = null
-    private var running = false
+    @Volatile private var running = false
 
     fun start() {
-        if (running || !hasLocationPermission()) return
+        if (running) {
+            Log.d(TAG, "Tracker already running")
+            return
+        }
+
+        if (!hasLocationPermission()) {
+            Log.e(TAG, "Location permission is missing")
+            return
+        }
 
         val request = LocationRequest.Builder(
             Priority.PRIORITY_HIGH_ACCURACY,
-            5_000L
+            5000L
         )
-            .setMinUpdateIntervalMillis(3_000L)
+            .setMinUpdateIntervalMillis(3000L)
             .setMinUpdateDistanceMeters(0f)
             .build()
 
         val locationCallback = object : LocationCallback() {
             override fun onLocationResult(result: LocationResult) {
-                val location = result.lastLocation ?: return
+                val location = result.lastLocation
+
+                if (location == null) {
+                    Log.w(TAG, "Location callback returned null")
+                    return
+                }
+
+                Log.i(
+                    TAG,
+                    "GPS received: ${location.latitude}, ${location.longitude}, accuracy=${location.accuracy}"
+                )
+
                 sendTelemetry(location)
             }
         }
@@ -64,21 +86,56 @@ class ActivityLocationTracker(
                 locationCallback,
                 Looper.getMainLooper()
             )
+                .addOnSuccessListener {
+                    running = true
+                    Log.i(TAG, "Location updates successfully registered")
 
-            running = true
-        } catch (_: SecurityException) {
+                    fusedClient.lastLocation
+                        .addOnSuccessListener { location ->
+                            if (location != null) {
+                                Log.i(TAG, "Sending last known location")
+                                sendTelemetry(location)
+                            } else {
+                                Log.w(TAG, "No last known location available yet")
+                            }
+                        }
+                        .addOnFailureListener { error ->
+                            Log.e(TAG, "Unable to get last known location", error)
+                        }
+                }
+                .addOnFailureListener { error ->
+                    running = false
+                    callback = null
+                    Log.e(TAG, "Unable to register location updates", error)
+                }
+
+        } catch (error: SecurityException) {
             callback = null
             running = false
+            Log.e(TAG, "Location permission was revoked", error)
+        } catch (error: Exception) {
+            callback = null
+            running = false
+            Log.e(TAG, "Unexpected GPS startup error", error)
         }
     }
 
     fun stop() {
         callback?.let { activeCallback ->
-            fusedClient.removeLocationUpdates(activeCallback)
+            try {
+                fusedClient.removeLocationUpdates(activeCallback)
+                    .addOnFailureListener { error ->
+                        Log.e(TAG, "Unable to remove location updates", error)
+                    }
+            } catch (error: Exception) {
+                Log.e(TAG, "Error stopping location updates", error)
+            }
         }
 
         callback = null
         running = false
+
+        Log.i(TAG, "Location tracker stopped")
     }
 
     private fun hasLocationPermission(): Boolean {
@@ -96,7 +153,13 @@ class ActivityLocationTracker(
     }
 
     private fun sendTelemetry(location: Location) {
+        if (!hasLocationPermission()) {
+            Log.e(TAG, "Permission missing before telemetry")
+            return
+        }
+
         if (!telemetryInFlight.compareAndSet(false, true)) {
+            Log.d(TAG, "Telemetry already in progress")
             return
         }
 
@@ -111,13 +174,22 @@ class ActivityLocationTracker(
                     BatteryManager.BATTERY_PROPERTY_CAPACITY
                 ).coerceIn(0, 100)
 
-                PairingApi.sendTelemetry(
+                val sent = PairingApi.sendTelemetry(
                     context = appContext,
                     batteryLevel = battery,
                     latitude = location.latitude,
                     longitude = location.longitude,
                     accuracy = location.accuracy
                 )
+
+                if (sent) {
+                    Log.i(TAG, "GPS telemetry successfully sent")
+                } else {
+                    Log.e(TAG, "GPS telemetry failed; check PairingApi logs")
+                }
+
+            } catch (error: Exception) {
+                Log.e(TAG, "GPS telemetry exception", error)
             } finally {
                 telemetryInFlight.set(false)
             }
